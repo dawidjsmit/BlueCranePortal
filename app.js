@@ -924,29 +924,42 @@ function renderAllTickets() {
 // the 🗑️ button (trustees only) deletes it after an in-app confirmation.
 function ticketRow(t, showLogger = true) {
   const open = `data-open-ticket="${t.id}"`;
+  const user = t.assigned_user_name
+    ? `<div class="muted tiny">👤 ${esc(t.assigned_user_name)}${isHelperUser(t.assigned_user_id) ? " 🤝" : ""}</div>` : "";
   return `<tr class="clickable-row">
-    <td ${open} style="white-space:nowrap">${fmtDay(t.created_at)}</td>
-    <td ${open}><strong>${esc(t.heading)}</strong></td>
-    <td ${open}>${ticketRelatesCell(t)}</td>
-    <td ${open}>${esc(ticketTypeName(t.type_id))}</td>
-    <td ${open}>${t.assigned_role ? esc(ROLE_LABEL[t.assigned_role] || t.assigned_role) : "—"}${t.assigned_user_name ? `<div class="muted tiny">👤 ${esc(t.assigned_user_name)}</div>` : ""}</td>
-    ${showLogger ? `<td ${open}>${esc(loggerName(t))}</td>` : ""}
-    <td ${open} style="white-space:nowrap">${dueDateHtml(t, '<span class="muted">—</span>')}</td>
-    <td ${open}>${statusPill(t.status)}</td>
+    <td ${open} class="tg-main"><strong>${esc(t.heading)}</strong>${ticketRelatesCell(t)}</td>
+    <td ${open} class="tg-stack">
+      <div>${esc(ticketTypeName(t.type_id))}</div>
+      <div class="muted tiny">Assigned to Role: <strong>${t.assigned_role ? esc(ROLE_LABEL[t.assigned_role] || t.assigned_role) : "—"}</strong></div>
+      ${user}
+      <div class="muted tiny">Due Date: ${dueDateHtml(t, "—")}</div>
+    </td>
+    <td ${open} class="tg-stack">
+      <div>${esc(fmtDay(t.created_at))}</div>
+      ${showLogger ? `<div class="muted tiny">${esc(loggerName(t))}</div>` : ""}
+      <div>${statusPill(t.status)}</div>
+    </td>
     <td style="text-align:right">${isTrustee()
       ? `<button class="icon-btn" data-del-ticket-row="${t.id}" title="Delete ticket" aria-label="Delete ticket">🗑️</button>` : ""}</td>
   </tr>`;
 }
 
-// "Relates to" in the ticket grids: General, Unit or Communal Entity, with the
-// specific unit / entity in small text underneath.
+// Small "relates to" lines under the heading in the ticket grids:
+//   General / Unit: 26 / Communal Entity: Group – Type, then Code – Name.
 function ticketRelatesCell(t) {
-  if (t.unit_id) return `Unit<div class="muted tiny">${esc(unitChoiceLabel(state.units.find((u) => u.id === t.unit_id) || { number: "?" }))}</div>`;
+  const line = (s) => `<div class="muted tiny">${s}</div>`;
+  if (t.unit_id) {
+    const u = state.units.find((x) => x.id === t.unit_id);
+    return line(`Unit: ${esc(u ? unitChoiceLabel(u).replace("Unit ", "") : "?")}`);
+  }
   if (t.communal_area_id) {
     const a = state.areas.find((x) => x.id === t.communal_area_id);
-    return `Communal Entity<div class="muted tiny">${esc(a ? areaFullLabel(a) : "—")}</div>`;
+    if (!a) return line("Communal Entity: —");
+    const ty = state.areaTypes.find((x) => x.id === a.type_id);
+    const groupType = ty ? areaTypeLabel(ty) : "No type";
+    return line(`Communal Entity: ${esc(groupType)}`) + line(esc(`${a.code} – ${a.name}`));
   }
-  return "General";
+  return line("General");
 }
 
 // Ticket view: "Unit 12", "Grouping – Type – Code – Name", or "General".
@@ -970,11 +983,10 @@ function dueDateHtml(t, emptyText = "") {
 
 // The ticket grid used on All Tickets, My Tickets and Needs my Feedback.
 function ticketGrid(list, { showLogger = true, empty = "No tickets match." } = {}) {
-  const cols = showLogger ? 9 : 8;
   return `<div class="table-wrap"><table class="ticket-grid"><thead><tr>
-      <th>Logged</th><th>Heading</th><th>Relates to</th><th>Type</th><th>Assigned to Role</th>${showLogger ? "<th>Logged by</th>" : ""}<th>Due Date</th><th>Status</th><th></th>
+      <th>Ticket</th><th>Type · Assigned · Due</th><th>Logged${showLogger ? " · By" : ""} · Status</th><th></th>
     </tr></thead><tbody>
-      ${list.length ? list.map((t) => ticketRow(t, showLogger)).join("") : `<tr><td colspan="${cols}" class="empty">${empty}</td></tr>`}
+      ${list.length ? list.map((t) => ticketRow(t, showLogger)).join("") : `<tr><td colspan="4" class="empty">${empty}</td></tr>`}
     </tbody></table></div>`;
 }
 

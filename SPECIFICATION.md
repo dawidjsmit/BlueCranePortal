@@ -80,7 +80,11 @@ reopen a Parked / Complete / Cancelled ticket with ▶️ Mark Busy. "This ticke
 Waiting, in a role the user holds, and either assigned to them or not yet assigned
 to anybody. Parked tickets and tickets taken by someone else in the role are left out.
 
-**Ticket lists:** All Tickets, My Tickets and Needs my Feedback use the same grid
+**Ticket grids (condensed):** three stacked columns — (1) heading in bold with the
+relates-to lines (General / Unit: 26 / Communal Entity: Group – Type, then Code – Name);
+(2) type, Assigned to Role, assigned user, Due Date (red when overdue); (3) logged date,
+logged by (not on My Tickets), status. Then the trustee 🗑️.
+Previously: All Tickets, My Tickets and Needs my Feedback used the same grid
 (Logged, Heading, Relates to [General / Unit / Communal Entity, detail below], Type, Assigned to Role, Logged by, Status), each in
 one panel. My Tickets: latest first, status quick filters (Create shown as
 "Draft"), and text search. **Ticket view:** heading, status + type, status hint,
