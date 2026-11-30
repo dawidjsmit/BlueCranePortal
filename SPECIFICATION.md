@@ -80,6 +80,15 @@ reopen a Parked / Complete / Cancelled ticket with ▶️ Mark Busy. "This ticke
 Waiting, in a role the user holds, and either assigned to them or not yet assigned
 to anybody. Parked tickets and tickets taken by someone else in the role are left out.
 
+**All Tickets filters:** status chips with counts (All, Active, Sent, Busy, Waiting,
+Parked, Complete, Cancelled, Drafts); search (heading, description, unit / entity,
+type, status, assigned user, role, logged by); Assigned to Role; Assigned user (Anyone,
+Me, Nobody yet, a person); Overdue only; Sort (newest, oldest, due soonest). More
+filters (folded away on phones): Relates to (General / a unit + which / a communal
+entity + grouping or type); Type; Logged from–to; Project (or none). "Showing X of Y"
+and Clear filters when filtering. Filters are remembered while moving around; the
+Dashboard cards start from clean filters with their status.
+
 **Ticket grids (condensed):** three stacked columns — (1) heading in bold with the
 relates-to lines (General / Unit 26 / Group – Type, then Code – Name);
 (2) type, 👥 role, 👤 assigned user, 📅 due date (red when overdue); (3) logged date,

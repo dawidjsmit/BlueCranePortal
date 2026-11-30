@@ -843,7 +843,7 @@ function renderMyTickets() {
 function ticketMatches(t, q) {
   if (!q) return true;
   const hay = [t.heading, t.description, ticketTargetLabel(t), ticketTypeName(t.type_id),
-    TICKET_STATUS_LABEL[t.status], t.assigned_user_name, ROLE_LABEL[t.assigned_role]].join(" ").toLowerCase();
+    TICKET_STATUS_LABEL[t.status], t.assigned_user_name, ROLE_LABEL[t.assigned_role], loggerName(t)].join(" ").toLowerCase();
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
@@ -900,24 +900,127 @@ function renderNeedsFeedback() {
     </div>`;
 }
 
-// "All Tickets" — trustee complex-wide view, with a status filter.
-let allTicketsStatus = "";
+// "All Tickets" — trustee complex-wide view with filters. The filters are
+// remembered while moving around the app; the Dashboard cards set the status.
+let allTicketsStatus = "";      // "", "active", or a status (the quick-filter chips)
+const AT_DEFAULTS = { q: "", role: "", user: "", overdue: false, relates: "", unit: "", area: "",
+  ttype: "", from: "", to: "", project: "", sort: "newest" };
+let allTF = { ...AT_DEFAULTS };
+let allMoreOpen = false;        // phones: the extra filters are folded away
+function resetAllTicketFilters() { allTF = { ...AT_DEFAULTS }; }
+
+const AT_STATUS_CHIPS = [
+  ["", "All"], ["active", "Active"], ["sent", "Sent"], ["busy", "Busy"], ["waiting", "Waiting"],
+  ["parked", "Parked"], ["complete", "Complete"], ["cancelled", "Cancelled"], ["create", "📝 Drafts"]];
+const statusMatches = (t, s) => !s || (s === "active" ? ["sent", "busy", "waiting"].includes(t.status) : t.status === s);
+
+// Everything except the status chips (so the chip counts follow the other filters).
+function allTicketsOtherFilters(t) {
+  const f = allTF;
+  if (!ticketMatches(t, f.q.trim())) return false;
+  if (f.role && t.assigned_role !== f.role) return false;
+  if (f.user === "me" && t.assigned_user_id !== me.id) return false;
+  if (f.user === "none" && (t.assigned_user_id || !t.assigned_role)) return false;
+  if (f.user && !["me", "none"].includes(f.user) && t.assigned_user_id !== f.user) return false;
+  if (f.overdue && !isOverdue(t)) return false;
+  if (f.relates === "general" && (t.unit_id || t.communal_area_id)) return false;
+  if (f.relates === "unit" && !t.unit_id) return false;
+  if (f.relates === "area" && !t.communal_area_id) return false;
+  if (f.relates === "unit" && f.unit && t.unit_id !== f.unit) return false;
+  if (f.relates === "area" && f.area) {
+    const a = state.areas.find((x) => x.id === t.communal_area_id);
+    const ty = a && state.areaTypes.find((x) => x.id === a.type_id);
+    const [kind, id] = f.area.split(":");
+    if (kind === "g" && (!ty || ty.group_id !== id)) return false;
+    if (kind === "t" && (!a || a.type_id !== id)) return false;
+  }
+  if (f.ttype && t.type_id !== f.ttype) return false;
+  const day = isoDay(new Date(t.created_at));
+  if (f.from && day < f.from) return false;
+  if (f.to && day > f.to) return false;
+  if (f.project === "none" && t.project_id) return false;
+  if (f.project && f.project !== "none" && t.project_id !== f.project) return false;
+  return true;
+}
+const allTicketsFilterCount = () => Object.keys(AT_DEFAULTS).filter((k) => allTF[k] !== AT_DEFAULTS[k]).length + (allTicketsStatus ? 1 : 0);
+const moreFilterKeys = ["relates", "unit", "area", "ttype", "from", "to", "project"];
+
 function renderAllTickets() {
-  let list = state.tickets.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  if (allTicketsStatus === "active") list = list.filter((t) => ["sent", "busy", "waiting"].includes(t.status));
-  else if (allTicketsStatus) list = list.filter((t) => t.status === allTicketsStatus);
-  const statusOpts = ["", "active", "create", "sent", "busy", "waiting", "complete", "cancelled", "parked"]
-    .map((s) => `<option value="${s}" ${s === allTicketsStatus ? "selected" : ""}${s && statusDesc(s) ? ` title="${esc(statusDesc(s))}"` : ""}>${s === "active" ? "Active (Sent, Busy, Waiting)" : s ? TICKET_STATUS_LABEL[s] : "All statuses"}</option>`).join("");
+  const f = allTF;
+  const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(label)}</option>`;
+  // Assigned user: Anyone / Me / Nobody yet / everyone who has a ticket assigned.
+  const users = new Map();
+  state.tickets.forEach((t) => { if (t.assigned_user_id && t.assigned_user_id !== me.id) users.set(t.assigned_user_id, t.assigned_user_name || "—"); });
+  const userOpts = opt("", "Anyone", f.user) + opt("me", "Me", f.user) + opt("none", "Nobody yet", f.user) +
+    [...users].sort((x, y) => x[1].localeCompare(y[1])).map(([id, n]) => opt(id, n + (isHelperUser(id) ? " 🤝" : ""), f.user)).join("");
+  const roleOpts = opt("", "Any role", f.role) + ROUTE_ROLES.map((r) => opt(r, ROLE_LABEL[r], f.role)).join("");
+  const relOpts = opt("", "Anything", f.relates) + opt("general", "General", f.relates) + opt("unit", "A unit", f.relates) + opt("area", "A communal entity", f.relates);
+  const second = f.relates === "unit"
+    ? `<label>Unit <select id="af-unit">${opt("", "Any unit", f.unit)}${state.units.map((u) => opt(u.id, unitChoiceLabel(u), f.unit)).join("")}</select></label>`
+    : f.relates === "area"
+      ? `<label>Grouping or type <select id="af-area">${opt("", "Any", f.area)}
+          ${state.areaGroups.length ? `<optgroup label="Grouping">${state.areaGroups.map((g) => opt("g:" + g.id, g.name, f.area)).join("")}</optgroup>` : ""}
+          <optgroup label="Type">${typesByGrouping(state.areaTypes).map((t) => opt("t:" + t.id, areaTypeLabel(t), f.area)).join("")}</optgroup></select></label>`
+      : "";
+  const typeOpts = opt("", "Any type", f.ttype) + state.ticketTypes.map((t) => opt(t.id, t.name, f.ttype)).join("");
+  const projOpts = opt("", "Any", f.project) + opt("none", "Not in a project", f.project) + state.projects.map((p) => opt(p.id, p.name, f.project)).join("");
+  const sortOpts = opt("newest", "Newest first", f.sort) + opt("oldest", "Oldest first", f.sort) + opt("due", "Due date (soonest first)", f.sort);
+  const moreActive = moreFilterKeys.filter((k) => f[k] !== AT_DEFAULTS[k]).length;
+
   $("#main").innerHTML = `
     <div class="panel">
       <div class="panel-head"><h2>📋 All Tickets</h2>
         <button class="btn primary small" data-new-ticket>+ Log a ticket</button></div>
-      <div class="filters"><label>Status <select id="all-ticket-status">${statusOpts}</select></label>
-        ${allTicketsStatus && statusDesc(allTicketsStatus) ? `<span class="muted tiny">${esc(statusDesc(allTicketsStatus))}</span>` : ""}</div>
-      ${ticketGrid(list)}
+      <div id="af-chips" class="qf-row"></div>
+      <div class="filters af-main">
+        <input type="search" id="af-q" placeholder="🔍 Search heading, description, unit, entity, people…" value="${esc(f.q)}" />
+        <label>Assigned to Role <select id="af-role">${roleOpts}</select></label>
+        <label>Assigned user <select id="af-user">${userOpts}</select></label>
+        <label>Sort <select id="af-sort">${sortOpts}</select></label>
+        <label class="af-check"><input type="checkbox" id="af-overdue" ${f.overdue ? "checked" : ""} /> <span class="overdue">Overdue</span> only</label>
+      </div>
+      <button type="button" class="btn ghost small af-more-btn" id="af-more-btn">🔍 ${allMoreOpen ? "Fewer" : "More"} filters${moreActive ? ` (${moreActive})` : ""}</button>
+      <div class="filters af-more${allMoreOpen ? " open" : ""}">
+        <label>Relates to <select id="af-relates">${relOpts}</select></label>
+        ${second}
+        <label>Type <select id="af-ttype">${typeOpts}</select></label>
+        <label>Logged from <input type="date" id="af-from" value="${esc(f.from)}" /></label>
+        <label>Logged to <input type="date" id="af-to" value="${esc(f.to)}" /></label>
+        <label>Project <select id="af-project">${projOpts}</select></label>
+      </div>
+      <div id="af-summary" class="af-summary"></div>
+      <div id="af-list"></div>
     </div>`;
-  const sel = $("#all-ticket-status");
-  if (sel) sel.addEventListener("change", (e) => { allTicketsStatus = e.target.value; renderAllTickets(); });
+
+  const set = (k, v, full) => { allTF = { ...allTF, [k]: v }; full ? renderAllTickets() : renderAllTicketList(); };
+  $("#af-q").addEventListener("input", (e) => set("q", e.target.value, false));
+  [["#af-role", "role"], ["#af-user", "user"], ["#af-sort", "sort"], ["#af-ttype", "ttype"], ["#af-project", "project"],
+   ["#af-unit", "unit"], ["#af-area", "area"]].forEach(([sel, k]) => { const x = $(sel); if (x) x.addEventListener("change", (e) => set(k, e.target.value, false)); });
+  ["#af-from", "#af-to"].forEach((sel) => $(sel).addEventListener("change", (e) => set(sel === "#af-from" ? "from" : "to", e.target.value, false)));
+  $("#af-overdue").addEventListener("change", (e) => set("overdue", e.target.checked, false));
+  $("#af-relates").addEventListener("change", (e) => { allTF = { ...allTF, relates: e.target.value, unit: "", area: "" }; renderAllTickets(); });
+  $("#af-more-btn").addEventListener("click", () => { allMoreOpen = !allMoreOpen; renderAllTickets(); });
+  renderAllTicketList();
+}
+
+function renderAllTicketList() {
+  const base = state.tickets.filter(allTicketsOtherFilters);
+  const list = base.filter((t) => statusMatches(t, allTicketsStatus));
+  const by = allTF.sort;
+  list.sort((a, b) => by === "oldest" ? new Date(a.created_at) - new Date(b.created_at)
+    : by === "due" ? ((a.due_date || "9999") < (b.due_date || "9999") ? -1 : (a.due_date || "9999") > (b.due_date || "9999") ? 1 : new Date(b.created_at) - new Date(a.created_at))
+    : new Date(b.created_at) - new Date(a.created_at));
+
+  $("#af-chips").innerHTML = AT_STATUS_CHIPS.map(([v, label]) => {
+    const n = base.filter((t) => statusMatches(t, v)).length;
+    const tip = v === "active" ? "Sent, Busy or Waiting" : v === "create" ? "Drafts: saved but not sent yet" : v ? statusDesc(v) : "";
+    return `<button type="button" class="qf-chip${allTicketsStatus === v ? " active" : ""}" data-all-status="${v}"${tip ? ` title="${esc(tip)}"` : ""}>${label} <span class="qf-n">${n}</span></button>`;
+  }).join("");
+  const n = allTicketsFilterCount();
+  $("#af-summary").innerHTML = n
+    ? `<span class="muted tiny">Showing ${list.length} of ${state.tickets.length}</span> · <button type="button" class="link-btn" id="af-clear">Clear filters</button>`
+    : "";
+  $("#af-list").innerHTML = ticketGrid(list);
 }
 
 // One row of the All Tickets grid. Clicking the row opens the ticket;
@@ -4634,8 +4737,11 @@ document.addEventListener("click", async (e) => {
   if (dash) {
     const k = dash.dataset.dash;
     if (k === "drafts") { myTicketsStatus = "create"; myTicketsSearch = ""; showView("ticket-mine"); }
-    else { allTicketsStatus = k; showView("ticket-all"); }
+    else { allTicketsStatus = k; resetAllTicketFilters(); showView("ticket-all"); }
   }
+  const ac = t.closest("[data-all-status]");
+  if (ac) { allTicketsStatus = ac.dataset.allStatus; renderAllTicketList(); }
+  if (t.id === "af-clear") { allTicketsStatus = ""; resetAllTicketFilters(); renderAllTickets(); }
   const qf = t.closest("[data-my-status]");
   if (qf) { myTicketsStatus = qf.dataset.myStatus; renderMyTickets(); }
   const delRow = t.closest("[data-del-ticket-row]");
