@@ -81,8 +81,8 @@ Waiting, in a role the user holds, and either assigned to them or not yet assign
 to anybody. Parked tickets and tickets taken by someone else in the role are left out.
 
 **Ticket grids (condensed):** three stacked columns — (1) heading in bold with the
-relates-to lines (General / Unit: 26 / Communal Entity: Group – Type, then Code – Name);
-(2) type, Assigned to Role, assigned user, Due Date (red when overdue); (3) logged date,
+relates-to lines (General / Unit 26 / Group – Type, then Code – Name);
+(2) type, 👥 role, 👤 assigned user, 📅 due date (red when overdue); (3) logged date,
 logged by (not on My Tickets), status. Then the trustee 🗑️.
 Previously: All Tickets, My Tickets and Needs my Feedback used the same grid
 (Logged, Heading, Relates to [General / Unit / Communal Entity, detail below], Type, Assigned to Role, Logged by, Status), each in

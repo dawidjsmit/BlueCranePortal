@@ -930,9 +930,9 @@ function ticketRow(t, showLogger = true) {
     <td ${open} class="tg-main"><strong>${esc(t.heading)}</strong>${ticketRelatesCell(t)}</td>
     <td ${open} class="tg-stack">
       <div>${esc(ticketTypeName(t.type_id))}</div>
-      <div class="muted tiny">Assigned to Role: <strong>${t.assigned_role ? esc(ROLE_LABEL[t.assigned_role] || t.assigned_role) : "—"}</strong></div>
+      <div class="muted tiny"><span title="Assigned to Role">👥</span> <strong>${t.assigned_role ? esc(ROLE_LABEL[t.assigned_role] || t.assigned_role) : "—"}</strong></div>
       ${user}
-      <div class="muted tiny">Due Date: ${dueDateHtml(t, "—")}</div>
+      <div class="muted tiny"><span title="Due Date">📅</span> ${dueDateHtml(t, "—")}</div>
     </td>
     <td ${open} class="tg-stack">
       <div>${esc(fmtDay(t.created_at))}</div>
@@ -945,19 +945,19 @@ function ticketRow(t, showLogger = true) {
 }
 
 // Small "relates to" lines under the heading in the ticket grids:
-//   General / Unit: 26 / Communal Entity: Group – Type, then Code – Name.
+//   General / Unit 26 / Group – Type, then Code – Name.
 function ticketRelatesCell(t) {
   const line = (s) => `<div class="muted tiny">${s}</div>`;
   if (t.unit_id) {
     const u = state.units.find((x) => x.id === t.unit_id);
-    return line(`Unit: ${esc(u ? unitChoiceLabel(u).replace("Unit ", "") : "?")}`);
+    return line(esc(u ? unitChoiceLabel(u) : "Unit ?"));
   }
   if (t.communal_area_id) {
     const a = state.areas.find((x) => x.id === t.communal_area_id);
-    if (!a) return line("Communal Entity: —");
+    if (!a) return line("Communal entity —");
     const ty = state.areaTypes.find((x) => x.id === a.type_id);
     const groupType = ty ? areaTypeLabel(ty) : "No type";
-    return line(`Communal Entity: ${esc(groupType)}`) + line(esc(`${a.code} – ${a.name}`));
+    return line(esc(groupType)) + line(esc(`${a.code} – ${a.name}`));
   }
   return line("General");
 }
