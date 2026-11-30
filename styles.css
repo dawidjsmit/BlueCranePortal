@@ -731,3 +731,17 @@ span.new-comments { padding: 0 4px; }
 @media (max-width: 560px) {
   .ticket-grid td.tg-main { white-space: normal; }
 }
+
+/* All Tickets filters */
+.af-main input[type="search"] { flex: 1 1 260px; min-width: 200px; }
+.af-check { flex-direction: row !important; align-items: center; gap: 6px !important; color: var(--ink) !important; font-size: 13px !important; }
+.af-check input { margin: 0; }
+.af-more-btn { display: none; margin: -6px 0 10px; }
+.af-summary { margin: -4px 0 10px; font-size: 13px; }
+.af-summary:empty { display: none; }
+@media (max-width: 560px) {
+  .af-more-btn { display: inline-flex; }
+  .af-more { display: none; }
+  .af-more.open { display: flex; }
+  .af-main label, .af-more label { flex: 1 1 45%; }
+}
