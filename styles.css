@@ -750,3 +750,6 @@ span.new-comments { padding: 0 4px; }
 /* Icon status chips: compact, name in the tooltip */
 .qf-chip.qf-icon { padding: 3px 8px; font-size: 15px; display: inline-flex; align-items: center; gap: 4px; }
 .qf-chip.qf-icon .qf-n { font-size: 11px; }
+.af-more-btn { padding-left: 9px; padding-right: 9px; }
+.af-more-btn.open { background: #e5e7eb; }
+.af-more-btn.has.open { background: #d2e3fc; }
