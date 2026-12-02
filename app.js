@@ -814,44 +814,11 @@ function renderTicketCreate() {
   openTicketModal(null);
 }
 
-// "My Tickets" — tickets I created, latest first, with status quick filters and search.
-let myTicketsStatus = "";
-let myTicketsSearch = "";
-function renderMyTickets() {
-  const mine = state.tickets.filter((t) => t.logged_by === me.id)
-    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  const count = (s) => mine.filter((t) => t.status === s).length;
-  const chip = (value, label, n, tip) =>
-    `<button type="button" class="qf-chip${myTicketsStatus === value ? " active" : ""}" data-my-status="${value}"${tip ? ` title="${esc(tip)}"` : ""}>${label} <span class="qf-n">${n}</span></button>`;
-  const chips = [chip("", "All", mine.length)]
-    .concat(TICKET_STATUS_ORDER.filter((s) => count(s) || s === "create").map((s) =>
-      chip(s, s === "create" ? "📝 Draft (Create)" : esc(TICKET_STATUS_LABEL[s]), count(s),
-        s === "create" ? "Drafts: saved but not yet sent. Open one and click ➤ to send it." : statusDesc(s))));
-
-  $("#main").innerHTML = `
-    <div class="panel">
-      <div class="panel-head"><h2>🎟️ My Tickets</h2></div>
-      <p class="muted tiny">Every ticket you logged, latest first. <strong>Create</strong> means it's still a <strong>draft</strong>: saved, but nobody else can see it until you send it.</p>
-      <div class="qf-row">${chips.join("")}</div>
-      <div class="filters"><input type="search" id="my-ticket-search" placeholder="🔍 Search heading, description, unit, entity, type…" value="${esc(myTicketsSearch)}" /></div>
-      <div id="my-ticket-list"></div>
-    </div>`;
-  renderMyTicketList(mine);
-  $("#my-ticket-search").addEventListener("input", (e) => { myTicketsSearch = e.target.value; renderMyTicketList(mine); });
-}
-
 function ticketMatches(t, q) {
   if (!q) return true;
   const hay = [t.heading, t.description, ticketTargetLabel(t), ticketTypeName(t.type_id),
     TICKET_STATUS_LABEL[t.status], t.assigned_user_name, ROLE_LABEL[t.assigned_role], loggerName(t)].join(" ").toLowerCase();
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
-}
-
-function renderMyTicketList(mine) {
-  const list = mine.filter((t) => (!myTicketsStatus || t.status === myTicketsStatus) && ticketMatches(t, myTicketsSearch.trim()));
-  $("#my-ticket-list").innerHTML =
-    (myTicketsStatus || myTicketsSearch.trim() ? `<p class="muted tiny">Showing ${list.length} of ${mine.length}</p>` : "") +
-    ticketGrid(list, { showLogger: false, empty: mine.length ? "No tickets match." : "You haven't logged any tickets yet." });
 }
 
 // "My Unit's Tickets" — tickets on a chosen unit I'm linked to.
@@ -888,36 +855,52 @@ function renderUnitTickets() {
   if (sel) sel.addEventListener("change", (e) => { unitTicketsSelectedUnit = e.target.value; renderUnitTickets(); });
 }
 
-// "Needs my Feedback" — tickets assigned to a role I hold.
-function renderNeedsFeedback() {
-  const mine = state.tickets.filter(needsMyAction)
-    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  $("#main").innerHTML = `
-    <div class="panel">
-      <div class="panel-head"><h2>⏳ Needs my Feedback</h2></div>
-      <p class="muted tiny">Sent, Busy or Waiting tickets in a role you hold${isTrustee() ? " (Trustee)" : ""} that are assigned to you or not yet taken by anybody. A ticket leaves this list when someone else in your role takes it, or it is reassigned, parked, completed or cancelled.</p>
-      ${ticketGrid(mine, { empty: "🎉 Nothing waiting on you right now." })}
-    </div>`;
-}
-
-// "All Tickets" — trustee complex-wide view with filters. The filters are
-// remembered while moving around the app; the Dashboard cards set the status.
-let allTicketsStatus = "";      // "", "active", or a status (the quick-filter chips)
+// ---------- Ticket list screens: All Tickets, My Tickets, Needs my Feedback ----------
+// One shared screen with icon status chips, search + sort, and a ⚙️ panel with
+// the other filters (folded away until opened). Each screen keeps its own filters
+// while you move around the app; the Dashboard cards start from clean filters.
 const AT_DEFAULTS = { q: "", role: "", user: "", overdue: false, relates: "", unit: "", area: "",
   ttype: "", from: "", to: "", project: "", sort: "newest" };
-let allTF = { ...AT_DEFAULTS };
-let allMoreOpen = false;        // phones: the extra filters are folded away
-function resetAllTicketFilters() { allTF = { ...AT_DEFAULTS }; }
+const CHIP = {
+  all: ["", "📋", "All"], active: ["active", "⚡", "Active (Sent, Busy, Waiting)"], sent: ["sent", "📨", "Sent"],
+  busy: ["busy", "▶️", "Busy"], waiting: ["waiting", "⏳", "Waiting"], parked: ["parked", "⏸️", "Parked"],
+  complete: ["complete", "✅", "Complete"], cancelled: ["cancelled", "❌", "Cancelled"],
+  draft: ["create", "📝", "Draft — saved but not sent yet; nobody else can see it"],
+};
+const TL = {
+  all: {
+    view: "ticket-all", title: "📋 All Tickets", showLogger: true,
+    intro: "",
+    base: () => state.tickets.filter((t) => t.status !== "create"),   // drafts only belong on My Tickets
+    chips: ["all", "active", "sent", "busy", "waiting", "parked", "complete", "cancelled"],
+    empty: () => "No tickets match.",
+  },
+  mine: {
+    view: "ticket-mine", title: "🎟️ My Tickets", showLogger: false,
+    intro: "Every ticket you logged. 📝 <strong>Draft</strong> means saved but not sent yet — nobody else can see it until you send it.",
+    base: () => state.tickets.filter((t) => t.logged_by === me.id),
+    chips: ["all", "draft", "active", "sent", "busy", "waiting", "parked", "complete", "cancelled"],
+    empty: (n) => (n ? "No tickets match." : "You haven't logged any tickets yet."),
+  },
+  needs: {
+    view: "ticket-feedback", title: "⏳ Needs my Feedback", showLogger: true,
+    intro: () => `Sent, Busy or Waiting tickets in a role you hold${isTrustee() ? " (Trustee)" : ""} that are assigned to you or not yet taken by anybody. A ticket leaves this list when someone else in your role takes it, or it is reassigned, parked, completed or cancelled.`,
+    base: () => state.tickets.filter(needsMyAction),
+    chips: ["all", "sent", "busy", "waiting"],
+    empty: (n) => (n ? "No tickets match." : "🎉 Nothing waiting on you right now."),
+  },
+};
+Object.values(TL).forEach((c) => Object.assign(c, { status: "", f: { ...AT_DEFAULTS }, open: false }));
+let tlKey = "all";   // which list screen is showing
+function resetTicketList(key, status = "") { Object.assign(TL[key], { status, f: { ...AT_DEFAULTS } }); }
+// Kept for the Dashboard cards and older code.
+function resetAllTicketFilters() { TL.all.f = { ...AT_DEFAULTS }; }
 
-// [value, icon, name] — the name shows as a tooltip (hover / long-press).
-const AT_STATUS_CHIPS = [
-  ["", "📋", "All"], ["active", "⚡", "Active (Sent, Busy, Waiting)"], ["sent", "📨", "Sent"], ["busy", "▶️", "Busy"],
-  ["waiting", "⏳", "Waiting"], ["parked", "⏸️", "Parked"], ["complete", "✅", "Complete"], ["cancelled", "❌", "Cancelled"]];
 const statusMatches = (t, s) => !s || (s === "active" ? ["sent", "busy", "waiting"].includes(t.status) : t.status === s);
+const moreFilterKeys = ["role", "user", "overdue", "relates", "unit", "area", "ttype", "from", "to", "project"];
 
 // Everything except the status chips (so the chip counts follow the other filters).
-function allTicketsOtherFilters(t) {
-  const f = allTF;
+function ticketOtherFilters(t, f) {
   if (!ticketMatches(t, f.q.trim())) return false;
   if (f.role && t.assigned_role !== f.role) return false;
   if (f.user === "me" && t.assigned_user_id !== me.id) return false;
@@ -943,15 +926,18 @@ function allTicketsOtherFilters(t) {
   if (f.project && f.project !== "none" && t.project_id !== f.project) return false;
   return true;
 }
-const allTicketsFilterCount = () => Object.keys(AT_DEFAULTS).filter((k) => allTF[k] !== AT_DEFAULTS[k]).length + (allTicketsStatus ? 1 : 0);
-const moreFilterKeys = ["role", "user", "overdue", "relates", "unit", "area", "ttype", "from", "to", "project"];
 
-function renderAllTickets() {
-  const f = allTF;
+function renderAllTickets() { renderTicketList("all"); }
+function renderMyTickets() { renderTicketList("mine"); }
+function renderNeedsFeedback() { renderTicketList("needs"); }
+
+function renderTicketList(key) {
+  tlKey = key;
+  const cfg = TL[key], f = cfg.f;
   const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(label)}</option>`;
-  // Assigned user: Anyone / Me / Nobody yet / everyone who has a ticket assigned.
+  // Assigned user: Anyone / Me / Nobody yet / everyone assigned on this screen's tickets.
   const users = new Map();
-  state.tickets.forEach((t) => { if (t.assigned_user_id && t.assigned_user_id !== me.id) users.set(t.assigned_user_id, t.assigned_user_name || "—"); });
+  cfg.base().forEach((t) => { if (t.assigned_user_id && t.assigned_user_id !== me.id) users.set(t.assigned_user_id, t.assigned_user_name || "—"); });
   const userOpts = opt("", "Anyone", f.user) + opt("me", "Me", f.user) + opt("none", "Nobody yet", f.user) +
     [...users].sort((x, y) => x[1].localeCompare(y[1])).map(([id, n]) => opt(id, n + (isHelperUser(id) ? " 🤝" : ""), f.user)).join("");
   const roleOpts = opt("", "Any role", f.role) + ROUTE_ROLES.map((r) => opt(r, ROLE_LABEL[r], f.role)).join("");
@@ -967,17 +953,19 @@ function renderAllTickets() {
   const projOpts = opt("", "Any", f.project) + opt("none", "Not in a project", f.project) + state.projects.map((p) => opt(p.id, p.name, f.project)).join("");
   const sortOpts = opt("newest", "Newest first", f.sort) + opt("oldest", "Oldest first", f.sort) + opt("due", "Due date (soonest first)", f.sort);
   const moreActive = moreFilterKeys.filter((k) => f[k] !== AT_DEFAULTS[k]).length;
+  const intro = typeof cfg.intro === "function" ? cfg.intro() : cfg.intro;
 
   $("#main").innerHTML = `
     <div class="panel">
-      <div class="panel-head"><h2>📋 All Tickets</h2></div>
+      <div class="panel-head"><h2>${cfg.title}</h2></div>
+      ${intro ? `<p class="muted tiny">${intro}</p>` : ""}
       <div id="af-chips" class="qf-row"></div>
       <div class="af-bar">
         <input type="search" id="af-q" placeholder="🔍 Search…" value="${esc(f.q)}" aria-label="Search tickets" />
         <select id="af-sort" aria-label="Sort" title="Sort">${sortOpts}</select>
-        <button type="button" class="btn ghost small af-more-btn${moreActive ? " has" : ""}${allMoreOpen ? " open" : ""}" id="af-more-btn" aria-expanded="${allMoreOpen}" title="${allMoreOpen ? "Hide filters" : "Show filters"}${moreActive ? ` (${moreActive} in use)` : ""}" aria-label="Filters">⚙️${moreActive ? ` (${moreActive})` : ""}</button>
+        <button type="button" class="btn ghost small af-more-btn${moreActive ? " has" : ""}${cfg.open ? " open" : ""}" id="af-more-btn" aria-expanded="${cfg.open}" title="${cfg.open ? "Hide filters" : "Show filters"}${moreActive ? ` (${moreActive} in use)` : ""}" aria-label="Filters">⚙️${moreActive ? ` (${moreActive})` : ""}</button>
       </div>
-      <div class="filters af-more${allMoreOpen ? " open" : ""}">
+      <div class="filters af-more${cfg.open ? " open" : ""}">
         <label>Assigned to Role <select id="af-role">${roleOpts}</select></label>
         <label>Assigned user <select id="af-user">${userOpts}</select></label>
         <label class="af-check"><input type="checkbox" id="af-overdue" ${f.overdue ? "checked" : ""} /> <span class="overdue">Overdue</span> only</label>
@@ -992,41 +980,42 @@ function renderAllTickets() {
       <div id="af-list"></div>
     </div>`;
 
-  const set = (k, v, full) => { allTF = { ...allTF, [k]: v }; full ? renderAllTickets() : renderAllTicketList(); };
-  $("#af-q").addEventListener("input", (e) => set("q", e.target.value, false));
+  const set = (k, v) => { cfg.f = { ...cfg.f, [k]: v }; renderTicketListBody(); };
+  $("#af-q").addEventListener("input", (e) => set("q", e.target.value));
   [["#af-role", "role"], ["#af-user", "user"], ["#af-sort", "sort"], ["#af-ttype", "ttype"], ["#af-project", "project"],
-   ["#af-unit", "unit"], ["#af-area", "area"]].forEach(([sel, k]) => { const x = $(sel); if (x) x.addEventListener("change", (e) => set(k, e.target.value, false)); });
-  ["#af-from", "#af-to"].forEach((sel) => $(sel).addEventListener("change", (e) => set(sel === "#af-from" ? "from" : "to", e.target.value, false)));
-  $("#af-overdue").addEventListener("change", (e) => set("overdue", e.target.checked, false));
-  $("#af-relates").addEventListener("change", (e) => { allTF = { ...allTF, relates: e.target.value, unit: "", area: "" }; renderAllTickets(); });
-  $("#af-more-btn").addEventListener("click", () => { allMoreOpen = !allMoreOpen; renderAllTickets(); });
-  renderAllTicketList();
+   ["#af-unit", "unit"], ["#af-area", "area"]].forEach(([sel, k]) => { const x = $(sel); if (x) x.addEventListener("change", (e) => set(k, e.target.value)); });
+  ["#af-from", "#af-to"].forEach((sel) => $(sel).addEventListener("change", (e) => set(sel === "#af-from" ? "from" : "to", e.target.value)));
+  $("#af-overdue").addEventListener("change", (e) => set("overdue", e.target.checked));
+  $("#af-relates").addEventListener("change", (e) => { cfg.f = { ...cfg.f, relates: e.target.value, unit: "", area: "" }; renderTicketList(key); });
+  $("#af-more-btn").addEventListener("click", () => { cfg.open = !cfg.open; renderTicketList(key); });
+  renderTicketListBody();
 }
 
-function renderAllTicketList() {
-  // Drafts only belong on My Tickets, so All Tickets leaves them out.
-  const sent = state.tickets.filter((t) => t.status !== "create");
-  const base = sent.filter(allTicketsOtherFilters);
-  const list = base.filter((t) => statusMatches(t, allTicketsStatus));
-  const by = allTF.sort;
+function renderTicketListBody() {
+  const cfg = TL[tlKey], f = cfg.f;
+  const all = cfg.base();
+  const base = all.filter((t) => ticketOtherFilters(t, f));
+  const list = base.filter((t) => statusMatches(t, cfg.status));
+  const by = f.sort;
   list.sort((a, b) => by === "oldest" ? new Date(a.created_at) - new Date(b.created_at)
     : by === "due" ? ((a.due_date || "9999") < (b.due_date || "9999") ? -1 : (a.due_date || "9999") > (b.due_date || "9999") ? 1 : new Date(b.created_at) - new Date(a.created_at))
     : new Date(b.created_at) - new Date(a.created_at));
 
-  $("#af-chips").innerHTML = AT_STATUS_CHIPS.map(([v, icon, name]) => {
+  $("#af-chips").innerHTML = cfg.chips.map((k) => {
+    const [v, icon, name] = CHIP[k];
     const n = base.filter((t) => statusMatches(t, v)).length;
-    const tip = name + (v && v !== "active" && statusDesc(v) ? ` — ${statusDesc(v)}` : "");
-    return `<button type="button" class="qf-chip qf-icon${allTicketsStatus === v ? " active" : ""}" data-all-status="${v}" title="${esc(tip)}" aria-label="${esc(name)}">${icon}<span class="qf-n">${n}</span></button>`;
+    const tip = name + (v && !["active", "create"].includes(v) && statusDesc(v) ? ` — ${statusDesc(v)}` : "");
+    return `<button type="button" class="qf-chip qf-icon${cfg.status === v ? " active" : ""}" data-tl-status="${v}" title="${esc(tip)}" aria-label="${esc(name)}">${icon}<span class="qf-n">${n}</span></button>`;
   }).join("");
-  const n = allTicketsFilterCount();
+  const n = Object.keys(AT_DEFAULTS).filter((k) => f[k] !== AT_DEFAULTS[k]).length + (cfg.status ? 1 : 0);
   $("#af-summary").innerHTML = n
-    ? `<span class="muted tiny">Showing ${list.length} of ${sent.length}</span> · <button type="button" class="link-btn" id="af-clear">Clear filters</button>`
+    ? `<span class="muted tiny">Showing ${list.length} of ${all.length}</span> · <button type="button" class="link-btn" id="af-clear">Clear filters</button>`
     : "";
-  $("#af-list").innerHTML = ticketGrid(list);
+  $("#af-list").innerHTML = ticketGrid(list, { showLogger: cfg.showLogger, empty: cfg.empty(all.length) });
 }
 
-// One row of the All Tickets grid. Clicking the row opens the ticket;
-// the 🗑️ button (trustees only) deletes it after an in-app confirmation.
+// One row of the ticket grids. Clicking the row opens the ticket
+// (trustees delete a ticket from inside the ticket window).
 function ticketRow(t, showLogger = true) {
   const open = `data-open-ticket="${t.id}"`;
   const user = t.assigned_user_name
@@ -1044,8 +1033,6 @@ function ticketRow(t, showLogger = true) {
       ${showLogger ? `<div class="muted tiny">${esc(loggerName(t))}</div>` : ""}
       <div>${statusPill(t.status)}</div>
     </td>
-    <td style="text-align:right">${isTrustee()
-      ? `<button class="icon-btn" data-del-ticket-row="${t.id}" title="Delete ticket" aria-label="Delete ticket">🗑️</button>` : ""}</td>
   </tr>`;
 }
 
@@ -1089,9 +1076,9 @@ function dueDateHtml(t, emptyText = "") {
 // The ticket grid used on All Tickets, My Tickets and Needs my Feedback.
 function ticketGrid(list, { showLogger = true, empty = "No tickets match." } = {}) {
   return `<div class="table-wrap"><table class="ticket-grid"><thead><tr>
-      <th>Ticket</th><th>Type · Assigned · Due</th><th>Logged${showLogger ? " · By" : ""} · Status</th><th></th>
+      <th>Ticket</th><th>Type · Assigned · Due</th><th>Logged${showLogger ? " · By" : ""} · Status</th>
     </tr></thead><tbody>
-      ${list.length ? list.map((t) => ticketRow(t, showLogger)).join("") : `<tr><td colspan="4" class="empty">${empty}</td></tr>`}
+      ${list.length ? list.map((t) => ticketRow(t, showLogger)).join("") : `<tr><td colspan="3" class="empty">${empty}</td></tr>`}
     </tbody></table></div>`;
 }
 
@@ -4181,6 +4168,7 @@ async function openTicket(id) {
         <button class="ticket-send-btn" data-submit-ticket="${t.id}" title="Submit &amp; send to the trustees" aria-label="Submit &amp; send to the trustees">➤</button>` : ""}
       ${isTrustee() && !isDraft ? `<button class="icon-btn ticket-act" data-edit-ticket="${t.id}" title="Edit details" aria-label="Edit details">✏️</button>` : ""}
       ${trusteeStatusBtns}
+      ${isTrustee() && !loggerCanEdit ? `<button class="icon-btn ticket-act" data-delete-ticket="${t.id}" title="Delete ticket" aria-label="Delete ticket">🗑️</button>` : ""}
     </div>
     <p id="ticket-photo-msg" class="login-msg"></p>
 
@@ -4738,16 +4726,13 @@ document.addEventListener("click", async (e) => {
   const dash = t.closest("[data-dash]");
   if (dash) {
     const k = dash.dataset.dash;
-    if (k === "drafts") { myTicketsStatus = "create"; myTicketsSearch = ""; showView("ticket-mine"); }
-    else { allTicketsStatus = k; resetAllTicketFilters(); showView("ticket-all"); }
+    if (k === "drafts") { resetTicketList("mine", "create"); showView("ticket-mine"); }
+    else { resetTicketList("all", k); showView("ticket-all"); }
   }
-  const ac = t.closest("[data-all-status]");
-  if (ac) { allTicketsStatus = ac.dataset.allStatus; renderAllTicketList(); }
-  if (t.id === "af-clear") { allTicketsStatus = ""; resetAllTicketFilters(); renderAllTickets(); }
-  const qf = t.closest("[data-my-status]");
-  if (qf) { myTicketsStatus = qf.dataset.myStatus; renderMyTickets(); }
-  const delRow = t.closest("[data-del-ticket-row]");
-  if (delRow) deleteTicket(delRow.dataset.delTicketRow);
+  const chipBtn = t.closest("[data-tl-status]");
+  if (chipBtn) { TL[tlKey].status = chipBtn.dataset.tlStatus; renderTicketListBody(); }
+  if (t.id === "af-clear") { resetTicketList(tlKey); renderTicketList(tlKey); }
+
   if (t.dataset.ticketStatus) {
     const [id, s] = t.dataset.ticketStatus.split("|");
     setTicketStatus(id, s);

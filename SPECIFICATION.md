@@ -80,6 +80,12 @@ reopen a Parked / Complete / Cancelled ticket with ▶️ Mark Busy. "This ticke
 Waiting, in a role the user holds, and either assigned to them or not yet assigned
 to anybody. Parked tickets and tickets taken by someone else in the role are left out.
 
+**Ticket list screens share one design** (All Tickets, My Tickets, Needs my Feedback):
+icon status chips, search + sort, ⚙️ filters panel; each screen remembers its own
+filters. My Tickets adds a 📝 Draft chip; Needs my Feedback only shows Sent / Busy /
+Waiting chips. The grids have no delete column: trustees delete from the ticket
+window (🗑️ next to the status icons, with an "are you sure?" confirmation).
+
 **All Tickets filters:** never shows drafts (they are on My Tickets). Icon status chips
 with counts (📋 All, ⚡ Active, 📨 Sent, ▶️ Busy, ⏳ Waiting, ⏸️ Parked, ✅ Complete,
 ❌ Cancelled; name in the tooltip), then search + sort + a ⚙️ Filters button that
