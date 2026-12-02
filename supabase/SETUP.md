@@ -184,6 +184,11 @@ in the SQL Editor the same way:
   TYPE (`tickets.communal_type_id`); the specific entity is optional. Existing
   tickets get their entity's type filled in.
 
+- **`44_private_storage_and_documents.sql`** — makes the `photos` storage folder
+  **private** (files open through temporary links, only for people who may see the
+  record) and lets ticket feedback carry documents (PDF, Word, Excel; name, type and
+  size are stored). Run it right after the matching app update is live.
+
 ### `manage-users` Edge Function (Add user / Deactivate)
 
 The Users screen's **+ Add user**, **Deactivate** and **Reactivate** buttons

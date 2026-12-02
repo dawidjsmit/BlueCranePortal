@@ -85,6 +85,14 @@ to anybody. Parked tickets and tickets taken by someone else in the role are lef
 "Not specified" means the whole type). Choosing an entity fills in its type. Filters
 by grouping / type include type-only tickets.
 
+**File storage** (migration 44): the `photos` bucket is private. The app shows files
+through temporary signed links (6 hours, refreshed automatically). A file can only be
+opened if the matching record (unit photo, pet, layout, communal photo, conduct rules
+document, ticket photo, feedback attachment) is visible to the user.
+**Feedback attachments:** a photo (resized as before) or a document (PDF, DOC, DOCX,
+XLS, XLSX; up to 10 MB). PDFs show a first-page preview (pdf.js, loaded on demand;
+falls back to a file card); Word / Excel show a file card. Other screens: photos only.
+
 **Ticket list screens share one design** (All Tickets, My Tickets, Needs my Feedback):
 icon status chips, search + sort, ⚙️ filters panel; each screen remembers its own
 filters. My Tickets adds a 📝 Draft chip; Needs my Feedback only shows Sent / Busy /
