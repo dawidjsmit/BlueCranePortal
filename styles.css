@@ -769,3 +769,5 @@ span.new-comments { padding: 0 4px; }
 
 /* User activity: trustee user-admin entries */
 tr.act-admin td { background: #fffbeb; }
+.act-details { font-size: 13px; min-width: 180px; }
+@media (max-width: 560px) { td.act-details { white-space: normal; } }

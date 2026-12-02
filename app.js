@@ -3816,8 +3816,8 @@ function renderPeople() {
 const ACTIVITY_LABEL = {
   login: "Logged in", app_open: "Opened the app",
   // Trustee user admin (migration 46): done BY this user TO the target user.
-  user_created: "👤 Created user", user_linked: "🔗 Linked / approved user", user_role_changed: "🔁 Changed role / status of",
-  user_name_changed: "✏️ Changed name of", user_email_changed: "✉️ Changed email of", user_password_set: "🔑 Set password for",
+  user_created: "👤 Created user", user_linked: "🔗 Linked / approved user", user_role_changed: "🔁 Changed role / status",
+  user_name_changed: "✏️ Changed name", user_email_changed: "✉️ Changed email", user_password_set: "🔑 Set password",
   user_deactivated: "🚫 Deactivated user", user_reactivated: "♻️ Reactivated user",
   ticket_deleted: "🗑️ Deleted ticket",
 };
@@ -3898,18 +3898,21 @@ async function loadActivityList() {
   const who = (id) => { const p = state.profiles.find((x) => x.id === id); return p ? (realName(p) || p.email) : "(unknown user)"; };
   const rows = (data || []).map((a) => {
     const p = state.profiles.find((x) => x.id === a.profile_id);
-    const target = a.target_profile_id ? ` <strong>${esc(who(a.target_profile_id))}</strong>` : "";
+    // Details: the user it was done to (if any), then the recorded details.
+    const detail = [a.target_profile_id ? `<strong>${esc(who(a.target_profile_id))}</strong>` : "", a.details ? esc(a.details) : ""]
+      .filter(Boolean).join("<br>");
     return `<tr${a.target_profile_id || a.activity === "ticket_deleted" ? ' class="act-admin"' : ""}>
       <td style="white-space:nowrap">${fmtDateTimeFull(a.occurred_at)}</td>
       <td>${esc(p ? (p.full_name || p.email) : "(unknown user)")}${p && realName(p) ? `<div class="muted tiny">${esc(p.email)}</div>` : ""}</td>
-      <td>${esc(ACTIVITY_LABEL[a.activity] || a.activity)}${target}${a.details ? `<div class="muted tiny">${esc(a.details)}</div>` : ""}</td>
+      <td style="white-space:nowrap">${esc(ACTIVITY_LABEL[a.activity] || a.activity)}</td>
+      <td class="act-details">${detail || '<span class="muted">—</span>'}</td>
     </tr>`;
   }).join("");
   box.innerHTML = `
     <p class="muted tiny">${(data || []).length} ${(data || []).length === 1 ? "entry" : "entries"}${(data || []).length === 2000 ? " (showing the latest 2000 — narrow the dates to see older ones)" : ""}</p>
     <div class="table-wrap"><table><thead><tr>
-      <th>When</th><th>User</th><th>Activity</th>
-    </tr></thead><tbody>${rows || `<tr><td colspan="3" class="empty">No activity in this period.</td></tr>`}</tbody></table></div>`;
+      <th>When</th><th>User</th><th>Activity</th><th>Details</th>
+    </tr></thead><tbody>${rows || `<tr><td colspan="4" class="empty">No activity in this period.</td></tr>`}</tbody></table></div>`;
 }
 
 /* ---------- Link a user to their registry record (role + record) ---------- */
