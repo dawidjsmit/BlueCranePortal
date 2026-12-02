@@ -155,6 +155,11 @@ by others since then; lines with unread comments by others show "💬 new" until
 opened (`garden_mark_report_seen`). The Dashboard shows a box when there is
 something new (`garden_whats_new`).
 
+**Helper trustee limits** (app only): helpers don't see the Registry and Admin menus
+(the screens redirect to the Dashboard if reached another way), nor the Dashboard's
+New activity and New AI questions tiles. Everything else is as for trustees.
+`me.is_helper` comes from `is_helper_trustee()` at sign-in.
+
 **Ticket history names** (migration 41): each history entry stores `author_name`
 (and `author_id` / `author_role` are always the signed-in user who did it, by
 trigger), and each ticket stores `logged_by_name`. History shows the name (never
