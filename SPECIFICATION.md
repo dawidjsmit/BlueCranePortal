@@ -167,7 +167,8 @@ name, email, deactivated, reactivated (profile trigger), password set (Edge
 Function). Filtering on a user shows their own activity and what was done to them.
 Ticket history gets automatic notes once sent (trigger): 📨 submitted and sent,
 🚦 manual status changes, ✏️ details updated (fields), 📷 photo added / removed,
-👤 assigned user cleared on a role change.
+👤 assigned user cleared on a role change. Trustees deleting a ticket is recorded
+in User activity (🗑️ Deleted ticket, with heading, relates to, status, logger, date).
 
 **Ticket history names** (migration 41): each history entry stores `author_name`
 (and `author_id` / `author_role` are always the signed-in user who did it, by

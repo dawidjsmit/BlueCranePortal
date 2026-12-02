@@ -3819,6 +3819,7 @@ const ACTIVITY_LABEL = {
   user_created: "👤 Created user", user_linked: "🔗 Linked / approved user", user_role_changed: "🔁 Changed role / status of",
   user_name_changed: "✏️ Changed name of", user_email_changed: "✉️ Changed email of", user_password_set: "🔑 Set password for",
   user_deactivated: "🚫 Deactivated user", user_reactivated: "♻️ Reactivated user",
+  ticket_deleted: "🗑️ Deleted ticket",
 };
 let activityFilter = null;     // { from: "yyyy-mm-dd", to: "yyyy-mm-dd", user: "" }
 let activityPreset = false;    // true when opened from a user's row on the Users screen
@@ -3898,7 +3899,7 @@ async function loadActivityList() {
   const rows = (data || []).map((a) => {
     const p = state.profiles.find((x) => x.id === a.profile_id);
     const target = a.target_profile_id ? ` <strong>${esc(who(a.target_profile_id))}</strong>` : "";
-    return `<tr${a.target_profile_id ? ' class="act-admin"' : ""}>
+    return `<tr${a.target_profile_id || a.activity === "ticket_deleted" ? ' class="act-admin"' : ""}>
       <td style="white-space:nowrap">${fmtDateTimeFull(a.occurred_at)}</td>
       <td>${esc(p ? (p.full_name || p.email) : "(unknown user)")}${p && realName(p) ? `<div class="muted tiny">${esc(p.email)}</div>` : ""}</td>
       <td>${esc(ACTIVITY_LABEL[a.activity] || a.activity)}${target}${a.details ? `<div class="muted tiny">${esc(a.details)}</div>` : ""}</td>

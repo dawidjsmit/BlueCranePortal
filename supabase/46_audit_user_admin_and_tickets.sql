@@ -15,6 +15,10 @@
 --       👤 assigned user cleared when the ticket moves to another role.
 --     Reassign, Assign user and Due date already add their own notes.
 --
+--  C) User activity records when a TRUSTEE deletes a ticket (heading, what it
+--     related to, its status, who logged it and when), since the ticket and its
+--     history are gone afterwards.
+--
 --  Run AFTER 45_activity_app_open.sql.  Safe to re-run.
 -- ============================================================
 
@@ -218,3 +222,27 @@ $$;
 drop trigger if exists ticket_photos_log_change on ticket_photos;
 create trigger ticket_photos_log_change after insert or delete on ticket_photos
   for each row execute function log_ticket_photo_change();
+
+-- ---------- C) trustees deleting tickets ----------
+create or replace function log_ticket_deleted()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  relates text;
+begin
+  if auth.uid() is null or not is_trustee() then return null; end if;
+  relates := case
+    when old.unit_id is not null then 'Unit ' || coalesce((select number::text from units where id = old.unit_id), '?')
+    when old.communal_area_id is not null then coalesce((select code || ' – ' || name from communal_areas where id = old.communal_area_id), 'Communal entity')
+    when old.communal_type_id is not null then coalesce((select name from communal_area_types where id = old.communal_type_id), 'Communal entity') || ' (type)'
+    else 'General' end;
+  insert into user_activity (profile_id, activity, details)
+  values (auth.uid(), 'ticket_deleted',
+          '"' || coalesce(old.heading, '') || '" · ' || relates || ' · ' || ticket_status_label(old.status)
+          || ' · logged by ' || coalesce(old.logged_by_name, '—')
+          || ' on ' || to_char(old.created_at at time zone 'Africa/Johannesburg', 'FMDD Mon YYYY'));
+  return null;
+end;
+$$;
+drop trigger if exists tickets_log_deleted on tickets;
+create trigger tickets_log_deleted after delete on tickets
+  for each row execute function log_ticket_deleted();
