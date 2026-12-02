@@ -909,9 +909,10 @@ let allTF = { ...AT_DEFAULTS };
 let allMoreOpen = false;        // phones: the extra filters are folded away
 function resetAllTicketFilters() { allTF = { ...AT_DEFAULTS }; }
 
+// [value, icon, name] — the name shows as a tooltip (hover / long-press).
 const AT_STATUS_CHIPS = [
-  ["", "All"], ["active", "Active"], ["sent", "Sent"], ["busy", "Busy"], ["waiting", "Waiting"],
-  ["parked", "Parked"], ["complete", "Complete"], ["cancelled", "Cancelled"], ["create", "📝 Drafts"]];
+  ["", "📋", "All"], ["active", "⚡", "Active (Sent, Busy, Waiting)"], ["sent", "📨", "Sent"], ["busy", "▶️", "Busy"],
+  ["waiting", "⏳", "Waiting"], ["parked", "⏸️", "Parked"], ["complete", "✅", "Complete"], ["cancelled", "❌", "Cancelled"]];
 const statusMatches = (t, s) => !s || (s === "active" ? ["sent", "busy", "waiting"].includes(t.status) : t.status === s);
 
 // Everything except the status chips (so the chip counts follow the other filters).
@@ -943,7 +944,7 @@ function allTicketsOtherFilters(t) {
   return true;
 }
 const allTicketsFilterCount = () => Object.keys(AT_DEFAULTS).filter((k) => allTF[k] !== AT_DEFAULTS[k]).length + (allTicketsStatus ? 1 : 0);
-const moreFilterKeys = ["relates", "unit", "area", "ttype", "from", "to", "project"];
+const moreFilterKeys = ["role", "user", "overdue", "relates", "unit", "area", "ttype", "from", "to", "project"];
 
 function renderAllTickets() {
   const f = allTF;
@@ -972,15 +973,15 @@ function renderAllTickets() {
       <div class="panel-head"><h2>📋 All Tickets</h2>
         <button class="btn primary small" data-new-ticket>+ Log a ticket</button></div>
       <div id="af-chips" class="qf-row"></div>
-      <div class="filters af-main">
-        <input type="search" id="af-q" placeholder="🔍 Search heading, description, unit, entity, people…" value="${esc(f.q)}" />
+      <div class="af-bar">
+        <input type="search" id="af-q" placeholder="🔍 Search…" value="${esc(f.q)}" aria-label="Search tickets" />
+        <select id="af-sort" aria-label="Sort" title="Sort">${sortOpts}</select>
+        <button type="button" class="btn ghost small af-more-btn${moreActive ? " has" : ""}" id="af-more-btn" aria-expanded="${allMoreOpen}">⚙️ Filters${moreActive ? ` (${moreActive})` : ""} ${allMoreOpen ? "▴" : "▾"}</button>
+      </div>
+      <div class="filters af-more${allMoreOpen ? " open" : ""}">
         <label>Assigned to Role <select id="af-role">${roleOpts}</select></label>
         <label>Assigned user <select id="af-user">${userOpts}</select></label>
-        <label>Sort <select id="af-sort">${sortOpts}</select></label>
         <label class="af-check"><input type="checkbox" id="af-overdue" ${f.overdue ? "checked" : ""} /> <span class="overdue">Overdue</span> only</label>
-      </div>
-      <button type="button" class="btn ghost small af-more-btn" id="af-more-btn">🔍 ${allMoreOpen ? "Fewer" : "More"} filters${moreActive ? ` (${moreActive})` : ""}</button>
-      <div class="filters af-more${allMoreOpen ? " open" : ""}">
         <label>Relates to <select id="af-relates">${relOpts}</select></label>
         ${second}
         <label>Type <select id="af-ttype">${typeOpts}</select></label>
@@ -1004,21 +1005,23 @@ function renderAllTickets() {
 }
 
 function renderAllTicketList() {
-  const base = state.tickets.filter(allTicketsOtherFilters);
+  // Drafts only belong on My Tickets, so All Tickets leaves them out.
+  const sent = state.tickets.filter((t) => t.status !== "create");
+  const base = sent.filter(allTicketsOtherFilters);
   const list = base.filter((t) => statusMatches(t, allTicketsStatus));
   const by = allTF.sort;
   list.sort((a, b) => by === "oldest" ? new Date(a.created_at) - new Date(b.created_at)
     : by === "due" ? ((a.due_date || "9999") < (b.due_date || "9999") ? -1 : (a.due_date || "9999") > (b.due_date || "9999") ? 1 : new Date(b.created_at) - new Date(a.created_at))
     : new Date(b.created_at) - new Date(a.created_at));
 
-  $("#af-chips").innerHTML = AT_STATUS_CHIPS.map(([v, label]) => {
+  $("#af-chips").innerHTML = AT_STATUS_CHIPS.map(([v, icon, name]) => {
     const n = base.filter((t) => statusMatches(t, v)).length;
-    const tip = v === "active" ? "Sent, Busy or Waiting" : v === "create" ? "Drafts: saved but not sent yet" : v ? statusDesc(v) : "";
-    return `<button type="button" class="qf-chip${allTicketsStatus === v ? " active" : ""}" data-all-status="${v}"${tip ? ` title="${esc(tip)}"` : ""}>${label} <span class="qf-n">${n}</span></button>`;
+    const tip = name + (v && v !== "active" && statusDesc(v) ? ` — ${statusDesc(v)}` : "");
+    return `<button type="button" class="qf-chip qf-icon${allTicketsStatus === v ? " active" : ""}" data-all-status="${v}" title="${esc(tip)}" aria-label="${esc(name)}">${icon}<span class="qf-n">${n}</span></button>`;
   }).join("");
   const n = allTicketsFilterCount();
   $("#af-summary").innerHTML = n
-    ? `<span class="muted tiny">Showing ${list.length} of ${state.tickets.length}</span> · <button type="button" class="link-btn" id="af-clear">Clear filters</button>`
+    ? `<span class="muted tiny">Showing ${list.length} of ${sent.length}</span> · <button type="button" class="link-btn" id="af-clear">Clear filters</button>`
     : "";
   $("#af-list").innerHTML = ticketGrid(list);
 }
