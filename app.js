@@ -269,7 +269,20 @@ async function showApp() {
   buildTabs();
   await loadData();
   showView(defaultView());
+  logAppOpen();
 }
+
+// User activity: record "Opened the app" once a day (the database skips it if
+// something was already recorded today). Also when the app is brought back to
+// the front on a new day.
+let appOpenLoggedDay = "";
+function logAppOpen() {
+  const today = isoDay(new Date());
+  if (!me || appOpenLoggedDay === today) return;
+  appOpenLoggedDay = today;
+  sb.rpc("log_app_open").then(() => {}, () => {});
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") logAppOpen(); });
 
 function isTrustee() { return me.role === "trustee"; }
 function isAssignee() { return me.role === "gardener" || me.role === "service_provider"; }
@@ -475,7 +488,8 @@ async function loadData() {
     isTrustee() ? sb.from("service_providers").select("*") : Promise.resolve({ data: [] }),
     sb.from("unit_owners").select("*"),
     sb.from("ticket_status_info").select("*"),
-    isTrustee() ? sb.from("user_last_login").select("*") : Promise.resolve({ data: [] }),
+    // Last usage day per user (migration 45); falls back to last log-in before that.
+    isTrustee() ? sb.from("user_last_usage").select("*").then((r) => (r.error ? sb.from("user_last_login").select("*") : r)) : Promise.resolve({ data: [] }),
     sb.from("communal_area_groups").select("*"),
     // Projects (trustee-only; empty until migration 29 is run).
     isTrustee() ? sb.from("projects").select("*") : Promise.resolve({ data: [] }),
@@ -536,7 +550,7 @@ async function loadData() {
   state.unitOwners = unitOwners.data || [];
   state.ticketStatusInfo = ticketStatusInfo.data || [];
   state.helperIds = new Set(Array.isArray(helperIds.data) ? helperIds.data : []);
-  state.lastLogin = Object.fromEntries((lastLogins.data || []).map((r) => [r.profile_id, r.last_login]));
+  state.lastLogin = Object.fromEntries((lastLogins.data || []).map((r) => [r.profile_id, r.last_used || r.last_login]));
   aiEngagementRows = []; // force AI-engagement list to reload fresh
   await signPaths(knownFilePaths());
 }
@@ -735,7 +749,7 @@ function renderDashboard() {
       ${dashCard(parked.length, "Parked tickets", "parked", 'data-dash="parked"', "On hold — opens All Tickets filtered on Parked")}
     </div>
     <div class="stats-grid stats-pair">
-      ${dashCard('<span id="dash-act-n">…</span>', "New sign-ins", "activity", 'data-view="activity"', "Sign-ins by others since you last opened User activity")}
+      ${dashCard('<span id="dash-act-n">…</span>', "New activity", "activity", 'data-view="activity"', "Log-ins and app use by others since you last opened User activity")}
       ${dashCard('<span id="dash-ai-n">…</span>', "New AI questions", "ai", 'data-view="aiengagement"', "Questions to Ask the Rules since you last opened AI engagement")}
     </div>` : ""}`;
   if (isTrustee() || me.role === "gardener") dashGardenNews();
@@ -3757,7 +3771,7 @@ function renderPeople() {
         ? `<span class="pill rejected">Deactivated</span><div class="muted tiny">${fmtDay(p.deactivated_at)}</div>`
         : `<span class="pill ${p.status}">${p.status}</span>`}</td>
       <td style="white-space:nowrap">${state.lastLogin && state.lastLogin[p.id]
-        ? fmtDateTimeFull(state.lastLogin[p.id]) : '<span class="muted tiny">never</span>'}
+        ? fmtDay(state.lastLogin[p.id]) : '<span class="muted tiny">never</span>'}
         <button class="icon-btn" data-user-activity="${p.id}" title="View this user's activity" aria-label="View this user's activity">📜</button></td>
       <td style="text-align:right;white-space:nowrap">
         ${p.deactivated_at
@@ -3776,14 +3790,14 @@ function renderPeople() {
       <div class="panel-head"><h2>👥 Users &amp; approvals</h2><button class="btn primary small" data-user-add>+ Add user</button></div>
       <p class="muted tiny">Each user is linked to one registry record that matches their role. Their units come from that record — to change a user's units, edit the record. Add the person to the right registry first, then link them here or use + Add user. A deactivated user can no longer sign in or use the system.</p>
       <div class="table-wrap"><table><thead><tr>
-        <th>User</th><th>Role</th><th>Registry record</th><th>Units (from record)</th><th>Status</th><th>Last log in</th><th></th>
+        <th>User</th><th>Role</th><th>Registry record</th><th>Units (from record)</th><th>Status</th><th>Last Usage Day</th><th></th>
       </tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">No one yet.</td></tr>`}</tbody></table></div>
     </div>`;
 }
 
 /* ---------- User activity log (trustee) ----------
    For now only log-ins are recorded (by a database trigger, migration 26). */
-const ACTIVITY_LABEL = { login: "Logged in" };
+const ACTIVITY_LABEL = { login: "Logged in", app_open: "Opened the app" };
 let activityFilter = null;     // { from: "yyyy-mm-dd", to: "yyyy-mm-dd", user: "" }
 let activityPreset = false;    // true when opened from a user's row on the Users screen
 
@@ -3951,9 +3965,26 @@ $("#userlink-form").addEventListener("submit", async (e) => {
 
 /* ---------- Add a user (trustee) — via the manage-users Edge Function ---------- */
 // The function holds the admin rights needed to create a login; the app never does.
-async function manageUsers(payload) {
+// The access key lasts an hour and is normally renewed in the background, but
+// a sleeping tablet or tab can miss that. Renew it just before calling the
+// function, and try once more if the server still says it has expired.
+async function freshAccessToken(force = false) {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return null;
+  const left = (session.expires_at || 0) * 1000 - Date.now();
+  if (!force && left > 5 * 60 * 1000) return session.access_token;
+  const { data, error } = await sb.auth.refreshSession();
+  return error || !data.session ? session.access_token : data.session.access_token;
+}
+async function manageUsers(payload, retried = false) {
   try {
-    const { data, error } = await sb.functions.invoke("manage-users", { body: payload });
+    const token = await freshAccessToken(retried);
+    const { data, error } = await sb.functions.invoke("manage-users", {
+      body: payload, headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!retried && ((data && /session has expired/i.test(data.error || "")) || (error && /401|jwt|expired/i.test(error.message || "")))) {
+      return manageUsers(payload, true);
+    }
     if (error) {
       return { error: /not found|404|Failed to send/i.test(error.message || "")
         ? "The manage-users function isn't deployed yet (see SETUP.md)." : error.message };

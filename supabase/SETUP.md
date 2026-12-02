@@ -189,6 +189,10 @@ in the SQL Editor the same way:
   record) and lets ticket feedback carry documents (PDF, Word, Excel; name, type and
   size are stored). Run it right after the matching app update is live.
 
+- **`45_activity_app_open.sql`** — records "Opened the app" in User activity once
+  per person per day (if nothing else was recorded that day), and the "Last Usage
+  Day" for the Users screen.
+
 ### `manage-users` Edge Function (Add user / Deactivate)
 
 The Users screen's **+ Add user**, **Deactivate** and **Reactivate** buttons
