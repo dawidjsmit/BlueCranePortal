@@ -753,3 +753,7 @@ span.new-comments { padding: 0 4px; }
 .af-more-btn { padding-left: 9px; padding-right: 9px; }
 .af-more-btn.open { background: #e5e7eb; }
 .af-more-btn.has.open { background: #d2e3fc; }
+
+/* "Are you sure?" box: on top of other windows */
+#confirm-modal { z-index: 1200; }
+.confirm-thumb { display: block; max-width: 160px; max-height: 120px; border-radius: 8px; border: 1px solid var(--line); margin: 4px 0 8px; object-fit: cover; }
