@@ -190,7 +190,8 @@ in the SQL Editor the same way:
   size are stored). Run it right after the matching app update is live.
 
 - **`45_activity_app_open.sql`** — records "Opened the app" in User activity once
-  per person per day (if nothing else was recorded that day).
+  per person per day (if nothing else was recorded that day), and the "Last Usage
+  Day" for the Users screen.
 
 ### `manage-users` Edge Function (Add user / Deactivate)
 

@@ -6,6 +6,8 @@
 --  per day (South African time) — only if nothing else was recorded for
 --  them that day (e.g. a real log-in).
 --
+--  Also adds user_last_usage for the Users screen's "Last Usage Day".
+--
 --  Run AFTER 44_private_storage_and_documents.sql.  Safe to re-run.
 -- ============================================================
 
@@ -27,3 +29,11 @@ $$;
 
 revoke all on function log_app_open() from public;
 grant execute on function log_app_open() to authenticated;
+
+-- Last day each person used the system (logged in or opened the app),
+-- for the Users screen's "Last Usage Day" column (trustee-only, like the log).
+create or replace view user_last_usage with (security_invoker = true) as
+  select profile_id, max(occurred_at) as last_used
+  from user_activity
+  group by profile_id;
+grant select on user_last_usage to authenticated;
