@@ -907,16 +907,15 @@ function ticketOtherFilters(t, f) {
   if (f.user === "none" && (t.assigned_user_id || !t.assigned_role)) return false;
   if (f.user && !["me", "none"].includes(f.user) && t.assigned_user_id !== f.user) return false;
   if (f.overdue && !isOverdue(t)) return false;
-  if (f.relates === "general" && (t.unit_id || t.communal_area_id)) return false;
+  if (f.relates === "general" && (t.unit_id || isEntityTicket(t))) return false;
   if (f.relates === "unit" && !t.unit_id) return false;
-  if (f.relates === "area" && !t.communal_area_id) return false;
+  if (f.relates === "area" && !isEntityTicket(t)) return false;
   if (f.relates === "unit" && f.unit && t.unit_id !== f.unit) return false;
   if (f.relates === "area" && f.area) {
-    const a = state.areas.find((x) => x.id === t.communal_area_id);
-    const ty = a && state.areaTypes.find((x) => x.id === a.type_id);
+    const ty = ticketEntityType(t);
     const [kind, id] = f.area.split(":");
     if (kind === "g" && (!ty || ty.group_id !== id)) return false;
-    if (kind === "t" && (!a || a.type_id !== id)) return false;
+    if (kind === "t" && (!ty || ty.id !== id)) return false;
   }
   if (f.ttype && t.type_id !== f.ttype) return false;
   const day = isoDay(new Date(t.created_at));
@@ -1044,12 +1043,10 @@ function ticketRelatesCell(t) {
     const u = state.units.find((x) => x.id === t.unit_id);
     return line(esc(u ? unitChoiceLabel(u) : "Unit ?"));
   }
-  if (t.communal_area_id) {
-    const a = state.areas.find((x) => x.id === t.communal_area_id);
-    if (!a) return line("Communal entity —");
-    const ty = state.areaTypes.find((x) => x.id === a.type_id);
-    const groupType = ty ? areaTypeLabel(ty) : "No type";
-    return line(esc(groupType)) + line(esc(`${a.code} – ${a.name}`));
+  if (isEntityTicket(t)) {
+    const a = t.communal_area_id && state.areas.find((x) => x.id === t.communal_area_id);
+    const ty = ticketEntityType(t);
+    return line(esc(ty ? areaTypeLabel(ty) : "No type")) + line(a ? esc(`${a.code} – ${a.name}`) : "Not specified");
   }
   return line("General");
 }
@@ -1057,9 +1054,11 @@ function ticketRelatesCell(t) {
 // Ticket view: "Unit 12", "Grouping – Type – Code – Name", or "General".
 function ticketRelatesDetail(t) {
   if (t.unit_id) return unitChoiceLabel(state.units.find((u) => u.id === t.unit_id) || { number: "?" });
-  if (t.communal_area_id) {
-    const a = state.areas.find((x) => x.id === t.communal_area_id);
-    return a ? areaFullLabel(a) : "—";
+  if (isEntityTicket(t)) {
+    const a = t.communal_area_id && state.areas.find((x) => x.id === t.communal_area_id);
+    if (a) return areaFullLabel(a);
+    const ty = ticketEntityType(t);
+    return (ty ? areaTypeLabel(ty) : "—") + " – Not specified";
   }
   return "General";
 }
@@ -4087,12 +4086,20 @@ function statCard(num, label, cls) {
 function ticketTypeName(id) {
   return state.ticketTypes.find((t) => t.id === id)?.name || "—";
 }
-// Where a ticket is about: a unit, or a communal entity.
+// Communal-entity tickets: a type (required) and, optionally, one specific entity.
+const isEntityTicket = (t) => !!(t.communal_area_id || t.communal_type_id);
+function ticketEntityType(t) {
+  const a = t.communal_area_id && state.areas.find((x) => x.id === t.communal_area_id);
+  const typeId = t.communal_type_id || (a && a.type_id);
+  return typeId ? state.areaTypes.find((x) => x.id === typeId) || null : null;
+}
+// Where a ticket is about: a unit, communal entities, or general.
 function ticketTargetLabel(t) {
   if (t.unit_id) return "Unit " + unitNum(t.unit_id);
-  if (t.communal_area_id) {
-    const a = state.areas.find((x) => x.id === t.communal_area_id);
-    return a ? (a.name) : "Communal entity";
+  if (isEntityTicket(t)) {
+    const a = t.communal_area_id && state.areas.find((x) => x.id === t.communal_area_id);
+    const ty = ticketEntityType(t);
+    return a ? a.name : ty ? areaTypeLabel(ty) : "Communal entity";
   }
   return "General";
 }
@@ -4147,7 +4154,7 @@ async function openTicket(id) {
       ${isDraft ? "" : `<span class="ticket-due">Due Date: ${dueDateHtml(t, "Not specified")}</span>`}
     </div>
     ${statusDesc(t.status) ? `<p class="status-hint">ℹ️ ${esc(statusDesc(t.status))}</p>` : ""}
-    <div class="ticket-meta">${t.unit_id ? "Relates to a Unit:" : t.communal_area_id ? "Relates to a Communal Entity:" : "Relates to:"} <strong>${esc(ticketRelatesDetail(t))}</strong></div>
+    <div class="ticket-meta">${t.unit_id ? "Relates to a Unit:" : isEntityTicket(t) ? "Relates to a Communal Entity:" : "Relates to:"} <strong>${esc(ticketRelatesDetail(t))}</strong></div>
     ${isTrustee() && t.project_id ? `<div class="ticket-meta">Project: <strong>${esc(projectName(t.project_id) || "—")}</strong></div>` : ""}
     <p class="ticket-desc">${esc(t.description) || "<em>No description.</em>"}</p>
     <div class="ticket-meta">Logged by ${esc(loggerName(t))}${t.logged_by_role ? " (" + esc(ROLE_LABEL[t.logged_by_role] || t.logged_by_role) + ")" : ""} · ${esc(fmtDateTimeFull(t.created_at))}</div>
@@ -4577,7 +4584,7 @@ function openTicketModal(ticket) {
   // What it relates to: a unit, a communal entity, or neither. New tickets
   // start with nothing chosen, so the user has to pick.
   setRelates(!ticket ? ""
-    : ticket.unit_id ? "unit" : ticket.communal_area_id ? "area" : "none");
+    : ticket.unit_id ? "unit" : isEntityTicket(ticket) ? "area" : "none");
 
   // Unit dropdown: ALL units for every role. Residents get their own unit
   // pre-selected (not gardeners/SPs, for whom it isn't a sensible default).
@@ -4587,12 +4594,15 @@ function openTicketModal(ticket) {
     state.units.map((u) => `<option value="${u.id}" ${defaultUnit === u.id ? "selected" : ""}>${esc(unitChoiceLabel(u))}</option>`).join("");
 
   // Communal entity type (filters the entity list) + entity (both optional).
-  $("#ticket-areatype").innerHTML = `<option value="">— type —</option>` +
+  $("#ticket-areatype").innerHTML = `<option value="">— choose the type —</option>` +
     areaTypeOptions(state.areaTypes.filter((t) => t.active), null);
-  // If editing a communal-entity ticket, preselect its type.
-  if (ticket?.communal_area_id) {
-    const a = state.areas.find((x) => x.id === ticket.communal_area_id);
-    if (a?.type_id) $("#ticket-areatype").value = a.type_id;
+  // If editing a communal-entity ticket, preselect its type (the entity itself is optional).
+  if (ticket && isEntityTicket(ticket)) {
+    const ty = ticketEntityType(ticket);
+    if (ty) {
+      if (!ty.active) $("#ticket-areatype").innerHTML += areaTypeOptions([ty], ty.id);
+      $("#ticket-areatype").value = ty.id;
+    }
   }
   populateTicketAreas(ticket?.communal_area_id || "");
   showTicketRelates();
@@ -4637,7 +4647,7 @@ function showTicketRelates() {
 function populateTicketAreas(selectedId) {
   const typeId = $("#ticket-areatype").value;
   const areas = state.areas.filter((a) => !typeId || a.type_id === typeId);
-  $("#ticket-area").innerHTML = `<option value="">— none —</option>` +
+  $("#ticket-area").innerHTML = `<option value="">— not specified (the whole type) —</option>` +
     areas.map((a) => `<option value="${a.id}" ${selectedId === a.id ? "selected" : ""}>${esc(a.code)} — ${esc(a.name)}</option>`).join("");
 }
 
@@ -4648,6 +4658,7 @@ $("#ticket-form").addEventListener("submit", async (e) => {
   // Only the chosen kind is saved, so a ticket never has both.
   const unitId = relates === "unit" ? ($("#ticket-unit").value || null) : null;
   const areaId = relates === "area" ? ($("#ticket-area").value || null) : null;
+  const areaTypeId = relates === "area" ? ($("#ticket-areatype").value || null) : null;
 
   if (!relates) {
     setMsg("ticket-msg", "\u26a0\ufe0f Please choose what this ticket relates to.", false);
@@ -4657,14 +4668,15 @@ $("#ticket-form").addEventListener("submit", async (e) => {
     setMsg("ticket-msg", "\u26a0\ufe0f Please choose the unit.", false);
     return;
   }
-  if (relates === "area" && !areaId) {
-    setMsg("ticket-msg", "\u26a0\ufe0f Please choose the communal entity.", false);
+  if (relates === "area" && !areaTypeId) {
+    setMsg("ticket-msg", "\u26a0\ufe0f Please choose the communal entity type. The specific entity is optional.", false);
     return;
   }
 
   const payload = {
     unit_id: unitId,
     communal_area_id: areaId,
+    communal_type_id: areaTypeId,
     type_id: $("#ticket-type").value || null,
     heading: $("#ticket-heading").value.trim(),
     description: $("#ticket-description").value.trim(),

@@ -180,6 +180,10 @@ in the SQL Editor the same way:
 - **`42_ticket_due_date.sql`** — optional due date on tickets. Not on drafts; only
   trustees set / change / remove it (`set_ticket_due_date`), with a 📅 history note.
 
+- **`43_ticket_entity_type.sql`** — a communal-entity ticket can stop at the entity
+  TYPE (`tickets.communal_type_id`); the specific entity is optional. Existing
+  tickets get their entity's type filled in.
+
 ### `manage-users` Edge Function (Add user / Deactivate)
 
 The Users screen's **+ Add user**, **Deactivate** and **Reactivate** buttons
