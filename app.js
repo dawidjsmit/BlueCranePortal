@@ -134,6 +134,11 @@ async function route() {
     return setTimeout(route, 800);
   }
   me = prof;
+  // Helper trustees: full trustees, but some screens are hidden from them.
+  if (me.role === "trustee") {
+    const { data: helper, error: hErr } = await sb.rpc("is_helper_trustee");
+    me.is_helper = !hErr && helper === true;
+  }
 
   if (me.deactivated_at) return showDeactivated();
   if (me.status !== "approved") return showPending();
@@ -285,6 +290,13 @@ function logAppOpen() {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") logAppOpen(); });
 
 function isTrustee() { return me.role === "trustee"; }
+// A helper trustee: a trustee who doesn't see the Registry and Admin screens.
+function isHelper() { return isTrustee() && !!me.is_helper; }
+// Screens helpers can't open (everything in the Registry and Admin menus).
+const HELPER_HIDDEN_VIEWS = new Set(["units", "owners", "tenants", "occupants", "pets", "areas", "areadetail",
+  "reg-trustees", "reg-gardeners", "reg-providers", "projects", "projectdetail", "plan",
+  "layouts", "areagroups", "areatypes", "gardentasks", "planstatuses", "projectstatuses",
+  "ticketstatuses", "tickettypes", "aiengagement", "users", "activity"]);
 function isAssignee() { return me.role === "gardener" || me.role === "service_provider"; }
 function isResident() { return me.role === "owner" || me.role === "tenant" || me.role === "occupant"; }
 function amOccupantOf(unitId) {
@@ -394,7 +406,7 @@ function navGroups() {
       { id: "askrules", label: "Ask the Rules", ico: "✨" },
     ]},
   ];
-  if (isTrustee()) {
+  if (isTrustee() && !isHelper()) {
     groups.push({
       title: "Registry",
       items: [
@@ -427,7 +439,7 @@ function navGroups() {
         { id: "activity", label: "User activity", ico: "📜" },
       ],
     });
-  } else if (isResident() && myUnitIds().size) {
+  } else if (!isTrustee() && isResident() && myUnitIds().size) {
     // Residents (owner/tenant/occupant) get a 'My unit(s)' entry.
     // Gardeners/service providers don't — they work from Tickets.
     groups[0].items.push({ id: "myunits", label: myUnitIds().size > 1 ? "My units" : "My unit", ico: "🏢" });
@@ -653,6 +665,7 @@ async function deleteFile(path) {
 
 /* ---------- Views ---------- */
 function showView(name) {
+  if (isHelper() && HELPER_HIDDEN_VIEWS.has(name)) name = "dashboard";
   if (name === "activity" || name === "aiengagement") sb.rpc("mark_screen_seen", { p_screen: name }).then(() => {}, () => {});
   $$(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   document.body.classList.remove("nav-open"); // close mobile drawer on navigate
@@ -748,13 +761,13 @@ function renderDashboard() {
       ${dashCard(active.length, "Active tickets", "open", 'data-dash="active"', "Sent, Busy or Waiting — opens All Tickets filtered on these")}
       ${dashCard(parked.length, "Parked tickets", "parked", 'data-dash="parked"', "On hold — opens All Tickets filtered on Parked")}
     </div>
-    <div class="stats-grid stats-pair">
+    ${isHelper() ? "" : `<div class="stats-grid stats-pair">
       ${dashCard('<span id="dash-act-n">…</span>', "New activity", "activity", 'data-view="activity"', "Log-ins and app use by others since you last opened User activity")}
       ${dashCard('<span id="dash-ai-n">…</span>', "New AI questions", "ai", 'data-view="aiengagement"', "Questions to Ask the Rules since you last opened AI engagement")}
-    </div>` : ""}`;
+    </div>`}` : ""}`;
   if (isTrustee() || me.role === "gardener") dashGardenNews();
   dashTicketNews();
-  if (isTrustee()) dashScreenNews();
+  if (isTrustee() && !isHelper()) dashScreenNews();
 }
 
 function dashCard(num, label, cls, attrs, tip) {
@@ -1228,6 +1241,7 @@ function unitUsersTable(unitId) {
 }
 
 function renderUnitDetail(unitId) {
+  if (isHelper()) return showView("dashboard");
   currentUnitId = unitId;
   const u = state.units.find((x) => x.id === unitId);
   if (!u) return isTrustee() ? renderUnits() : renderMyUnits();
@@ -2173,6 +2187,7 @@ function renderProjects() {
 }
 
 function renderProjectDetail(projectId) {
+  if (isHelper()) return showView("dashboard");
   currentProjectId = projectId || currentProjectId;
   const p = state.projects.find((x) => x.id === currentProjectId);
   if (!p) return renderProjects();
@@ -3416,6 +3431,7 @@ $("#area-form").addEventListener("submit", async (e) => {
 let currentAreaId = null;
 
 function renderAreaDetail(areaId) {
+  if (isHelper()) return showView("dashboard");
   currentAreaId = areaId || currentAreaId;
   const a = state.areas.find((x) => x.id === currentAreaId);
   if (!a) return renderAreas();
