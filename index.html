@@ -695,6 +695,23 @@
     </div>
   </div>
 
+  <!-- Set a user's password (trustee) -->
+  <div class="modal-overlay" id="userpw-modal">
+    <div class="modal">
+      <h3>Set a new password</h3>
+      <p class="muted tiny" id="userpw-who" style="margin-top:-6px"></p>
+      <form id="userpw-form" novalidate>
+        <label>New password (at least 6 characters) <input id="userpw-password" type="text" autocomplete="new-password" /></label>
+        <p class="muted tiny">This replaces their current password straight away. They can change it later under Password in the menu.</p>
+        <p id="userpw-msg" class="login-msg"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button type="submit" class="btn primary" id="userpw-save">Set password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Deactivate / reactivate confirmation -->
   <div class="modal-overlay" id="useractive-modal">
     <div class="modal">

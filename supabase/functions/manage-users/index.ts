@@ -8,6 +8,7 @@
 //    deactivate — block a user from using the system (sign-in banned)
 //    reactivate — undo a deactivation
 //    update_email — change the email a user signs in with
+//    set_password — set a user's password to a specific value (trustee reset)
 //
 //  DEPLOY (no command line needed):
 //    Supabase Dashboard -> Edge Functions -> Create a new function
@@ -143,6 +144,19 @@ Deno.serve(async (req) => {
           .eq("id", userId);
         return fail("Could not update the login: " + banErr.message);
       }
+      return json({ ok: true });
+    }
+
+    // ---------------- set_password ----------------
+    if (action === "set_password") {
+      const userId = String(body.user_id ?? "");
+      const password = String(body.password ?? "");
+      if (!userId) return fail("No user chosen.");
+      if (password.length < 6) return fail("The password must be at least 6 characters.");
+      const { data: target } = await admin.auth.admin.getUserById(userId);
+      if (!target?.user) return fail("User not found.");
+      const { error: pwErr } = await admin.auth.admin.updateUserById(userId, { password });
+      if (pwErr) return fail("Could not set the password: " + pwErr.message);
       return json({ ok: true });
     }
 

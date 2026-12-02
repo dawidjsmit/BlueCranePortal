@@ -185,6 +185,10 @@ email is changed immediately without a confirmation email, `profiles.email`
 is kept in step, password and sessions are unaffected. The registry record's
 own email is maintained separately.
 
+**Set a password** (🔑 on the Users screen, trustees, not on your own row): sets the
+user's password to a value the trustee chooses (at least 6 characters), via
+`manage-users` (`set_password`). For people who can't use the magic link.
+
 **Deactivation:** a trustee can deactivate a user (`profiles.deactivated_at`
 set + Supabase Auth ban), and reactivate them later. A deactivated user cannot
 sign in, sees an "Account deactivated" screen if a session is still open, and
