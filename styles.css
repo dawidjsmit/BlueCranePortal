@@ -766,3 +766,6 @@ span.new-comments { padding: 0 4px; }
 .fb-file-ico { font-size: 28px; line-height: 1; }
 .fb-file-name { font-size: 12px; text-align: center; word-break: break-all; max-height: 3em; overflow: hidden; }
 .fb-pdf-thumb { max-width: 108px; max-height: 140px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+
+/* User activity: trustee user-admin entries */
+tr.act-admin td { background: #fffbeb; }

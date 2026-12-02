@@ -160,6 +160,15 @@ something new (`garden_whats_new`).
 New activity and New AI questions tiles. Everything else is as for trustees.
 `me.is_helper` comes from `is_helper_trustee()` at sign-in.
 
+**Audit trail** (migration 46): User activity also records trustee user-admin
+actions as an entry for the trustee about the user (`target_profile_id`, `details`):
+created (Edge Function), linked / approved (`link_user_to_record`), role / status,
+name, email, deactivated, reactivated (profile trigger), password set (Edge
+Function). Filtering on a user shows their own activity and what was done to them.
+Ticket history gets automatic notes once sent (trigger): 📨 submitted and sent,
+🚦 manual status changes, ✏️ details updated (fields), 📷 photo added / removed,
+👤 assigned user cleared on a role change.
+
 **Ticket history names** (migration 41): each history entry stores `author_name`
 (and `author_id` / `author_role` are always the signed-in user who did it, by
 trigger), and each ticket stores `logged_by_name`. History shows the name (never

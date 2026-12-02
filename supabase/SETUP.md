@@ -193,6 +193,12 @@ in the SQL Editor the same way:
   per person per day (if nothing else was recorded that day), and the "Last Usage
   Day" for the Users screen.
 
+- **`46_audit_user_admin_and_tickets.sql`** — User activity records trustee user
+  admin (created, linked / approved, role / status, name, email, password,
+  deactivated, reactivated); tickets get automatic history notes (sent, status
+  changes, details updated, photos added / removed). Update the `manage-users`
+  Edge Function too.
+
 ### `manage-users` Edge Function (Add user / Deactivate)
 
 The Users screen's **+ Add user**, **Deactivate** and **Reactivate** buttons
