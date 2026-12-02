@@ -975,7 +975,7 @@ function renderAllTickets() {
       <div class="af-bar">
         <input type="search" id="af-q" placeholder="🔍 Search…" value="${esc(f.q)}" aria-label="Search tickets" />
         <select id="af-sort" aria-label="Sort" title="Sort">${sortOpts}</select>
-        <button type="button" class="btn ghost small af-more-btn${moreActive ? " has" : ""}" id="af-more-btn" aria-expanded="${allMoreOpen}">⚙️ Filters${moreActive ? ` (${moreActive})` : ""} ${allMoreOpen ? "▴" : "▾"}</button>
+        <button type="button" class="btn ghost small af-more-btn${moreActive ? " has" : ""}${allMoreOpen ? " open" : ""}" id="af-more-btn" aria-expanded="${allMoreOpen}" title="${allMoreOpen ? "Hide filters" : "Show filters"}${moreActive ? ` (${moreActive} in use)` : ""}" aria-label="Filters">⚙️${moreActive ? ` (${moreActive})` : ""}</button>
       </div>
       <div class="filters af-more${allMoreOpen ? " open" : ""}">
         <label>Assigned to Role <select id="af-role">${roleOpts}</select></label>
