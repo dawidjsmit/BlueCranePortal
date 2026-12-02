@@ -746,6 +746,18 @@
     </div>
   </div>
 
+  <!-- General "are you sure?" box (in-app, shown on top of other windows) -->
+  <div class="modal-overlay" id="confirm-modal">
+    <div class="modal">
+      <h3 id="confirm-title">Are you sure?</h3>
+      <div id="confirm-text"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="confirm-cancel">Cancel</button>
+        <button type="button" class="btn danger" id="confirm-ok">Delete</button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>

@@ -1298,7 +1298,7 @@ async function onUnitPhotoChosen(e, unitId) {
 async function deleteUnitPhoto(photoId) {
   const photo = state.unitPhotos.find((p) => p.id === photoId);
   if (!photo) return;
-  if (!confirm("Delete this photo?")) return;
+  if (!(await askConfirm("Delete photo", `<p>Delete this photo? This can't be undone.</p><img src="${publicUrl(photo.storage_path)}" class="confirm-thumb" alt="" />`))) return;
   await sb.from("unit_photos").delete().eq("id", photoId);
   await deleteFile(photo.storage_path);
   await loadData();
@@ -3422,7 +3422,7 @@ async function onAreaPhotoChosen(e, areaId) {
 async function deleteAreaPhoto(photoId) {
   const photo = state.areaPhotos.find((p) => p.id === photoId);
   if (!photo) return;
-  if (!confirm("Delete this photo?")) return;
+  if (!(await askConfirm("Delete photo", `<p>Delete this photo? This can't be undone.</p><img src="${publicUrl(photo.storage_path)}" class="confirm-thumb" alt="" />`))) return;
   await sb.from("communal_area_photos").delete().eq("id", photoId);
   await deleteFile(photo.storage_path);
   await loadData();
@@ -4157,7 +4157,7 @@ async function openTicket(id) {
     ${photos.length ? `<div class="photo-grid">${photos.map((p) =>
       `<figure class="photo-item"><a href="${publicUrl(p.storage_path)}" target="_blank" rel="noopener">
         <img src="${publicUrl(p.storage_path)}" loading="lazy" /></a>
-        ${loggerCanEdit || isTrustee() ? `<button class="photo-del" data-del-ticket-photo="${p.id}">✕</button>` : ""}
+        ${loggerCanEdit || isTrustee() ? `<button class="photo-del" data-del-ticket-photo="${p.id}" title="Delete photo" aria-label="Delete photo">✕</button>` : ""}
       </figure>`).join("")}</div>` : ""}
 
     <div class="detail-actions">
@@ -4166,6 +4166,7 @@ async function openTicket(id) {
         <button class="icon-btn ticket-act" data-edit-ticket="${t.id}" title="Edit" aria-label="Edit">✏️</button>
         <button class="icon-btn ticket-act" data-delete-ticket="${t.id}" title="Delete" aria-label="Delete">🗑️</button>
         <button class="ticket-send-btn" data-submit-ticket="${t.id}" title="Submit &amp; send to the trustees" aria-label="Submit &amp; send to the trustees">➤</button>` : ""}
+      ${isTrustee() && !loggerCanEdit ? `<label class="icon-btn ticket-act upload-label" title="Add a photo" aria-label="Add a photo">📷<input type="file" accept="image/*" id="ticket-photo-input" hidden /></label>` : ""}
       ${isTrustee() && !isDraft ? `<button class="icon-btn ticket-act" data-edit-ticket="${t.id}" title="Edit details" aria-label="Edit details">✏️</button>` : ""}
       ${trusteeStatusBtns}
       ${isTrustee() && !loggerCanEdit ? `<button class="icon-btn ticket-act" data-delete-ticket="${t.id}" title="Delete ticket" aria-label="Delete ticket">🗑️</button>` : ""}
@@ -4447,7 +4448,11 @@ async function onTicketPhotoChosen(e, ticketId) {
 async function deleteTicketPhoto(photoId) {
   const photo = state.ticketPhotos.find((p) => p.id === photoId);
   if (!photo) return;
-  await sb.from("ticket_photos").delete().eq("id", photoId);
+  const sure = await askConfirm("Delete photo",
+    `<p>Delete this photo from the ticket? This can't be undone.</p><img src="${publicUrl(photo.storage_path)}" class="confirm-thumb" alt="" />`);
+  if (!sure) return;
+  const { error } = await sb.from("ticket_photos").delete().eq("id", photoId);
+  if (error) { setMsg("ticket-photo-msg", "\u26a0\ufe0f " + error.message, false); return; }
   await deleteFile(photo.storage_path);
   await loadData();
   openTicket(photo.ticket_id);
@@ -4882,6 +4887,26 @@ document.addEventListener("click", (e) => {
 }, true);
 document.addEventListener("contextmenu", (e) => { if (tipTarget(e.target)) e.preventDefault(); });
 document.addEventListener("scroll", hideTip, true);
+
+// In-app "are you sure?" box. Resolves true (OK) or false (Cancel / tap outside).
+// Shown on top of other windows; closing it leaves those windows open.
+function askConfirm(title, html, okLabel = "Delete") {
+  return new Promise((resolve) => {
+    $("#confirm-title").textContent = title;
+    $("#confirm-text").innerHTML = html;
+    $("#confirm-ok").textContent = okLabel;
+    const modal = $("#confirm-modal");
+    const done = (v) => {
+      modal.classList.remove("active");
+      $("#confirm-ok").onclick = $("#confirm-cancel").onclick = modal.onclick = null;
+      resolve(v);
+    };
+    $("#confirm-ok").onclick = () => done(true);
+    $("#confirm-cancel").onclick = () => done(false);
+    modal.onclick = (e) => { if (e.target === modal) done(false); };
+    modal.classList.add("active");
+  });
+}
 
 function closeOverlays() { $$(".modal-overlay").forEach((o) => o.classList.remove("active")); }
 function refreshActiveView() {
