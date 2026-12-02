@@ -73,7 +73,7 @@ reopen a Parked / Complete / Cancelled ticket with ▶️ Mark Busy. "This ticke
   Nothing before the user's baseline counts (`user_news_baseline`). RPC `ticket_news`.
 - Cards: Needs my feedback → Needs my Feedback; (trustees) Active tickets (Sent/Busy/Waiting)
   and Parked tickets → All Tickets filtered; My drafts → My Tickets filtered on Create.
-  Drafts never count as active or parked. Trustees also: New sign-ins → User activity,
+  Drafts never count as active or parked. Trustees also: New activity → User activity,
   New AI questions → AI engagement (since last opened; `screen_news`, `mark_screen_seen`).
 
 **Needs my Feedback** (also the Dashboard count): tickets with status Sent, Busy or
