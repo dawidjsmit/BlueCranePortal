@@ -3763,7 +3763,8 @@ function renderPeople() {
         ${p.deactivated_at
           ? `<button class="icon-btn" data-user-reactivate="${p.id}" title="Reactivate user" aria-label="Reactivate user">♻️</button>`
           : `${rec && p.status === "approved"
-            ? `<button class="icon-btn" data-user-link="${p.id}" title="Edit user" aria-label="Edit user">✏️</button>`
+            ? `<button class="icon-btn" data-user-link="${p.id}" title="Edit user" aria-label="Edit user">✏️</button>
+               ${p.id !== me.id ? `<button class="icon-btn" data-user-password="${p.id}" title="Set a new password" aria-label="Set a new password">🔑</button>` : ""}`
             : `<button class="btn primary small" data-user-link="${p.id}">${p.status !== "approved" ? "Approve & link" : "Link record"}</button>`}
         ${p.id !== me.id ? `<button class="icon-btn" data-user-deactivate="${p.id}" title="Deactivate user" aria-label="Deactivate user">🚫</button>` : ""}`}
       </td>
@@ -4020,6 +4021,36 @@ $("#adduser-form").addEventListener("submit", async (e) => {
   closeOverlays();
   await loadData();
   renderPeople();
+});
+
+/* ---------- Set a user's password (trustee) — via the manage-users Edge Function ----------
+   For people who can't use the magic link (e.g. an email address they can't open). */
+let userPwCtx = null;
+function openUserPasswordModal(userId) {
+  const p = state.profiles.find((x) => x.id === userId);
+  if (!p) return;
+  userPwCtx = userId;
+  $("#userpw-who").textContent = `${realName(p) || p.email}${realName(p) ? " · " + p.email : ""}`;
+  $("#userpw-password").value = "";
+  $("#userpw-msg").textContent = "";
+  $("#userpw-save").disabled = false;
+  $("#userpw-modal").classList.add("active");
+}
+$("#userpw-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const password = $("#userpw-password").value;
+  if (password.length < 6) { setMsg("userpw-msg", "\u26a0\ufe0f The password must be at least 6 characters.", false); return; }
+  const btn = $("#userpw-save"); btn.disabled = true;
+  setMsg("userpw-msg", "Saving…", true);
+  const res = await manageUsers({ action: "set_password", user_id: userPwCtx, password });
+  btn.disabled = false;
+  if (res.error) {
+    setMsg("userpw-msg", "\u26a0\ufe0f " + (/Unknown action/.test(res.error) ? "Update the manage-users function in Supabase first (see the PR)." : res.error), false);
+    return;
+  }
+  setMsg("userpw-msg", "✅ Password set. Tell the user their new password; they sign in on the Password tab.", true);
+  $("#userpw-password").value = "";
+  setTimeout(closeOverlays, 2500);
 });
 
 /* ---------- Deactivate / reactivate a user (in-app confirmation) ---------- */
@@ -4877,6 +4908,8 @@ document.addEventListener("click", async (e) => {
   if (udBtn) openUserActiveModal(udBtn.dataset.userDeactivate, "deactivate");
   const urBtn = t.closest("[data-user-reactivate]");
   if (urBtn) openUserActiveModal(urBtn.dataset.userReactivate, "reactivate");
+  const upBtn = t.closest("[data-user-password]");
+  if (upBtn) openUserPasswordModal(upBtn.dataset.userPassword);
   if (t.dataset.editUnit) openUnitModal(state.units.find((u) => u.id === t.dataset.editUnit));
   if (t.dataset.editLayout) openLayoutModal(state.layouts.find((l) => l.id === t.dataset.editLayout));
 
