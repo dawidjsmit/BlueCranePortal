@@ -757,3 +757,12 @@ span.new-comments { padding: 0 4px; }
 /* "Are you sure?" box: on top of other windows */
 #confirm-modal { z-index: 1200; }
 .confirm-thumb { display: block; max-width: 160px; max-height: 120px; border-radius: 8px; border: 1px solid var(--line); margin: 4px 0 8px; object-fit: cover; }
+
+/* Feedback documents */
+.fb-file { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  width: 120px; min-height: 80px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  text-decoration: none; color: var(--ink); vertical-align: top; }
+.fb-file:hover { border-color: #bfd3f5; background: #f7faff; }
+.fb-file-ico { font-size: 28px; line-height: 1; }
+.fb-file-name { font-size: 12px; text-align: center; word-break: break-all; max-height: 3em; overflow: hidden; }
+.fb-pdf-thumb { max-width: 108px; max-height: 140px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }

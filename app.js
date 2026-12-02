@@ -538,14 +538,46 @@ async function loadData() {
   state.helperIds = new Set(Array.isArray(helperIds.data) ? helperIds.data : []);
   state.lastLogin = Object.fromEntries((lastLogins.data || []).map((r) => [r.profile_id, r.last_login]));
   aiEngagementRows = []; // force AI-engagement list to reload fresh
+  await signPaths(knownFilePaths());
 }
 
 /* ---------- Storage helpers (Phase 4) ---------- */
 const BUCKET = "photos";
 // Public URL for a stored file path.
+/* ---------- File links ----------
+   Storage is private (migration 44): files open through temporary links that
+   only work for people allowed to see the record. Links are fetched in bulk
+   and kept for a few hours; they are refreshed before they run out. */
+const SIGN_SECONDS = 6 * 3600;
+const fileUrls = new Map();   // path -> { url, until }
+async function signPaths(paths) {
+  const soon = Date.now() + 30 * 60 * 1000;
+  const need = [...new Set(paths.filter(Boolean))].filter((p) => !(fileUrls.get(p)?.until > soon));
+  for (let i = 0; i < need.length; i += 200) {
+    const chunk = need.slice(i, i + 200);
+    const { data, error } = await sb.storage.from(BUCKET).createSignedUrls(chunk, SIGN_SECONDS);
+    if (error || !data) continue;
+    const until = Date.now() + SIGN_SECONDS * 1000;
+    data.forEach((d) => { if (d.signedUrl) fileUrls.set(d.path, { url: d.signedUrl, until }); });
+  }
+}
+// All files the app currently knows about (feedback files are signed when a ticket opens).
+function knownFilePaths() {
+  return [
+    ...state.unitPhotos.map((p) => p.storage_path),
+    ...state.pets.map((p) => p.photo_path),
+    ...state.layouts.map((l) => l.drawing_path),
+    ...state.areaPhotos.map((p) => p.storage_path),
+    ...state.ticketPhotos.map((p) => p.storage_path),
+    state.conductDoc && state.conductDoc.storage_path,
+  ];
+}
+setInterval(() => { if (sb && me) signPaths(knownFilePaths()); }, 60 * 60 * 1000);
+// The (temporary) link for a stored file.
 function publicUrl(path) {
   if (!path) return "";
-  return sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  const c = fileUrls.get(path);
+  return c ? c.url : sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;  // fallback: before migration 44
 }
 /* ---------- Automatic image resizing (every upload goes through here) ----------
    Photos from phones are often 3-5 MB and are re-downloaded on every view.
@@ -4316,7 +4348,7 @@ function feedbackComposer(t, isDraft) {
   if (["complete", "cancelled"].includes(t.status)) {
     return `<p class="muted tiny">This ticket is ${TICKET_STATUS_LABEL[t.status].toLowerCase()}. ${isTrustee() ? "To add feedback, click ▶️ (Mark Busy) above to reopen it." : "No further feedback can be added."}</p>`;
   }
-  // The photo sits inside the same box as the text: it belongs to this
+  // The attachment sits inside the same box as the text: it belongs to this
   // feedback and is only uploaded when Post feedback is clicked.
   // Collapsed at first so the history is visible straight away.
   return `
@@ -4325,18 +4357,18 @@ function feedbackComposer(t, isDraft) {
       <div class="fb-compose">
         <textarea id="feedback-body" rows="3" placeholder="Write your feedback…" required></textarea>
         <div class="fb-compose-bar">
-          <label class="fb-attach" title="Attach a photo to this feedback">📎 Attach photo
-            <input type="file" accept="image/*" id="feedback-photo-input" hidden /></label>
+          <label class="fb-attach" title="Attach a photo or document (PDF, Word, Excel; up to 10 MB)">📎 Attach photo or document
+            <input type="file" accept="${FB_ACCEPT}" id="feedback-photo-input" hidden /></label>
           <span id="feedback-photo-chip" class="fb-photo-chip" hidden>
             <img id="feedback-photo-thumb" alt="" />
             <span id="feedback-photo-name"></span>
-            <button type="button" id="feedback-photo-clear" title="Remove photo" aria-label="Remove photo">✕</button>
+            <button type="button" id="feedback-photo-clear" title="Remove attachment" aria-label="Remove attachment">✕</button>
           </span>
           <button type="button" class="btn ghost small fb-post" id="fb-cancel">Cancel</button>
           <button type="submit" class="btn primary small">Post feedback</button>
         </div>
       </div>
-      <p class="muted tiny" style="margin:4px 0 0">A photo you attach is uploaded with this feedback when you click Post feedback.</p>
+      <p class="muted tiny" style="margin:4px 0 0">Your attachment is uploaded with this feedback when you click Post feedback. Photos, PDF, Word or Excel, up to 10 MB. Tip: save Word or Excel files as PDF so everyone can preview them.</p>
       <p id="feedback-msg" class="login-msg"></p>
     </form>`;
 }
@@ -4348,6 +4380,7 @@ async function renderFeedbackThread(ticketId) {
     .select("*").in("feedback_id", (fb || []).map((f) => f.id).length ? (fb || []).map((f) => f.id) : ["00000000-0000-0000-0000-000000000000"]);
   const photosByFb = {};
   (fphotos || []).forEach((p) => { (photosByFb[p.feedback_id] ||= []).push(p); });
+  await signPaths((fphotos || []).map((p) => p.storage_path));
 
   const el = $("#feedback-thread");
   if (!el) return;
@@ -4358,8 +4391,16 @@ async function renderFeedbackThread(ticketId) {
   el.innerHTML = fb.map((f) => {
     const who = f.author_name || authorName(f.author_id);   // always the name, also for yourself
     const role = f.author_role ? (ROLE_LABEL[f.author_role] || f.author_role) : "";
-    const imgs = (photosByFb[f.id] || []).map((p) =>
-      `<a href="${publicUrl(p.storage_path)}" target="_blank" rel="noopener"><img src="${publicUrl(p.storage_path)}" class="fb-img" loading="lazy" /></a>`).join("");
+    const imgs = (photosByFb[f.id] || []).map((p) => {
+      const url = publicUrl(p.storage_path);
+      const kind = fileKind(p.file_name || p.storage_path, p.mime_type);
+      if (kind === "image") return `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" class="fb-img" loading="lazy" /></a>`;
+      const name = p.file_name || p.storage_path.split("/").pop();
+      return `<a class="fb-file" href="${url}" target="_blank" rel="noopener" title="Open ${esc(name)}">
+        ${kind === "pdf" ? `<canvas class="fb-pdf-thumb" data-pdf-src="${url}" hidden></canvas>` : ""}
+        <span class="fb-file-ico">${FILE_ICON[kind]}</span>
+        <span class="fb-file-name">${esc(name)}</span>${p.size_bytes ? `<span class="muted tiny">${fmtSize(p.size_bytes)}</span>` : ""}</a>`;
+    }).join("");
     return `<div class="fb-item">
       <div class="fb-head"><strong>${esc(who)}</strong>${role ? ` <span class="muted tiny">· ${esc(role)}</span>` : ""}${isHelperUser(f.author_id) ? helperBadge() : ""}
         <span class="tl-time">${fmtDate(f.created_at)}</span></div>
@@ -4367,6 +4408,7 @@ async function renderFeedbackThread(ticketId) {
       ${imgs ? `<div class="fb-imgs">${imgs}</div>` : ""}
     </div>`;
   }).join("");
+  renderPdfThumbs(el);
 }
 
 function authorName(id) {
@@ -4472,11 +4514,74 @@ function showFeedbackPhoto() {
   const input = $("#feedback-photo-input");
   const f = input && input.files[0];
   if (feedbackThumbUrl) { URL.revokeObjectURL(feedbackThumbUrl); feedbackThumbUrl = null; }
-  $("#feedback-photo-chip").hidden = !f;
-  if (f) {
-    feedbackThumbUrl = URL.createObjectURL(f);
-    $("#feedback-photo-thumb").src = feedbackThumbUrl;
-    $("#feedback-photo-name").textContent = f.name;
+  const problem = f ? attachmentProblem(f) : "";
+  if (problem) { setMsg("feedback-msg", "\u26a0\ufe0f " + problem, false); input.value = ""; }
+  else if (f) $("#feedback-msg").textContent = "";
+  const ok = f && !problem;
+  $("#feedback-photo-chip").hidden = !ok;
+  if (ok) {
+    const isImg = fileKind(f.name, f.type) === "image";
+    $("#feedback-photo-thumb").hidden = !isImg;
+    if (isImg) { feedbackThumbUrl = URL.createObjectURL(f); $("#feedback-photo-thumb").src = feedbackThumbUrl; }
+    $("#feedback-photo-name").textContent = (isImg ? "" : FILE_ICON[fileKind(f.name, f.type)] + " ") + f.name + " · " + fmtSize(f.size);
+  }
+}
+
+// Feedback attachments: photos or documents (PDF, Word, Excel), up to 10 MB.
+const FB_DOC_EXT = ["pdf", "doc", "docx", "xls", "xlsx"];
+const FB_ACCEPT = "image/*,.pdf,.doc,.docx,.xls,.xlsx,application/pdf,application/msword," +
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel," +
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const FB_MAX_BYTES = 10 * 1024 * 1024;
+const FILE_ICON = { image: "🖼️", pdf: "📕", word: "📄", excel: "📊", other: "📎" };
+function fileKind(name, type) {
+  const ext = String(name || "").split(".").pop().toLowerCase();
+  if ((type || "").startsWith("image/") || ["jpg", "jpeg", "png", "webp", "gif", "heic"].includes(ext)) return "image";
+  if (ext === "pdf" || type === "application/pdf") return "pdf";
+  if (ext === "doc" || ext === "docx") return "word";
+  if (ext === "xls" || ext === "xlsx") return "excel";
+  return "other";
+}
+function attachmentProblem(f) {
+  const kind = fileKind(f.name, f.type);
+  if (kind === "other") return "Only photos, PDF, Word (DOC, DOCX) or Excel (XLS, XLSX) files can be attached.";
+  if (kind !== "image" && f.size > FB_MAX_BYTES) return `That file is ${fmtSize(f.size)}. Documents can be up to 10 MB.`;
+  if (kind === "image" && f.size > 25 * 1024 * 1024) return "That photo is too large (over 25 MB).";
+  return "";
+}
+function fmtSize(n) {
+  if (!n && n !== 0) return "";
+  return n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1024 / 1024).toFixed(1) + " MB";
+}
+
+// PDF previews: the first page drawn as a small picture (pdf.js, loaded only when needed).
+// If anything fails, the PDF simply shows as a file card.
+let pdfjsPromise = null;
+function loadPdfJs() {
+  if (!pdfjsPromise) {
+    const base = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+    pdfjsPromise = import(base + "pdf.min.mjs").then((m) => { m.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs"; return m; });
+    pdfjsPromise.catch(() => { pdfjsPromise = null; });
+  }
+  return pdfjsPromise;
+}
+async function renderPdfThumbs(root) {
+  const canvases = root ? [...root.querySelectorAll("canvas[data-pdf-src]")] : [];
+  if (!canvases.length) return;
+  let pdfjs;
+  try { pdfjs = await loadPdfJs(); } catch (_) { return; }
+  for (const c of canvases) {
+    try {
+      const doc = await pdfjs.getDocument({ url: c.dataset.pdfSrc }).promise;
+      const page = await doc.getPage(1);
+      const v1 = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: 160 / v1.width });
+      c.width = viewport.width; c.height = viewport.height;
+      await page.render({ canvasContext: c.getContext("2d"), viewport }).promise;
+      c.hidden = false;
+      const ico = c.parentElement && c.parentElement.querySelector(".fb-file-ico");
+      if (ico) ico.hidden = true;
+    } catch (_) { /* keep the file card */ }
   }
 }
 document.addEventListener("change", (e) => {
@@ -4537,6 +4642,8 @@ document.addEventListener("submit", async (e) => {
   if (!body) return;
 
   const file = $("#feedback-photo-input") ? $("#feedback-photo-input").files[0] : null;
+  const problem = file ? attachmentProblem(file) : "";
+  if (problem) { setMsg("feedback-msg", "\u26a0\ufe0f " + problem, false); return; }
 
   setMsg("feedback-msg", "Posting…", true);
 
@@ -4546,13 +4653,18 @@ document.addEventListener("submit", async (e) => {
   }).select().single();
   if (fbErr) { setMsg("feedback-msg", "⚠️ " + fbErr.message, false); return; }
 
-  // 2) Optional evidence photo on the feedback.
+  // 2) Optional photo or document on the feedback.
   if (file) {
     try {
       const path = await uploadFile(file, `feedback/${t.id}`);
-      await sb.from("feedback_photos").insert({ feedback_id: fb.id, storage_path: path });
+      const row = { feedback_id: fb.id, storage_path: path, file_name: file.name, mime_type: file.type || null, size_bytes: file.size };
+      let { error: phErr } = await sb.from("feedback_photos").insert(row);
+      if (phErr && /file_name|mime_type|size_bytes/.test(phErr.message)) {   // before migration 44
+        ({ error: phErr } = await sb.from("feedback_photos").insert({ feedback_id: fb.id, storage_path: path }));
+      }
+      if (phErr) throw phErr;
     } catch (err) {
-      setMsg("feedback-msg", "Feedback saved, but photo upload failed: " + (err.message || ""), false);
+      setMsg("feedback-msg", "Feedback saved, but the attachment upload failed: " + (err.message || ""), false);
     }
   }
 
@@ -4647,7 +4759,7 @@ function showTicketRelates() {
 function populateTicketAreas(selectedId) {
   const typeId = $("#ticket-areatype").value;
   const areas = state.areas.filter((a) => !typeId || a.type_id === typeId);
-  $("#ticket-area").innerHTML = `<option value="">— not specified (the whole type) —</option>` +
+  $("#ticket-area").innerHTML = `<option value="">— not specified —</option>` +
     areas.map((a) => `<option value="${a.id}" ${selectedId === a.id ? "selected" : ""}>${esc(a.code)} — ${esc(a.name)}</option>`).join("");
 }
 
