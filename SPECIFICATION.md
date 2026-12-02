@@ -80,8 +80,10 @@ reopen a Parked / Complete / Cancelled ticket with ▶️ Mark Busy. "This ticke
 Waiting, in a role the user holds, and either assigned to them or not yet assigned
 to anybody. Parked tickets and tickets taken by someone else in the role are left out.
 
-**All Tickets filters:** status chips with counts (All, Active, Sent, Busy, Waiting,
-Parked, Complete, Cancelled, Drafts); search (heading, description, unit / entity,
+**All Tickets filters:** never shows drafts (they are on My Tickets). Icon status chips
+with counts (📋 All, ⚡ Active, 📨 Sent, ▶️ Busy, ⏳ Waiting, ⏸️ Parked, ✅ Complete,
+❌ Cancelled; name in the tooltip), then search + sort + a ⚙️ Filters button that
+opens all other filters (collapsed by default); search (heading, description, unit / entity,
 type, status, assigned user, role, logged by); Assigned to Role; Assigned user (Anyone,
 Me, Nobody yet, a person); Overdue only; Sort (newest, oldest, due soonest). More
 filters (folded away on phones): Relates to (General / a unit + which / a communal

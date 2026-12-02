@@ -733,15 +733,20 @@ span.new-comments { padding: 0 4px; }
 }
 
 /* All Tickets filters */
-.af-main input[type="search"] { flex: 1 1 260px; min-width: 200px; }
+.af-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.af-bar input[type="search"] { flex: 1 1 auto; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+.af-bar select { flex: 0 1 auto; max-width: 40%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
 .af-check { flex-direction: row !important; align-items: center; gap: 6px !important; color: var(--ink) !important; font-size: 13px !important; }
 .af-check input { margin: 0; }
-.af-more-btn { display: none; margin: -6px 0 10px; }
+.af-more-btn { white-space: nowrap; flex: 0 0 auto; }
+.af-more-btn.has { background: #e8f0fe; color: var(--brand-dark); }
+.af-more { display: none; }
+.af-more.open { display: flex; }
 .af-summary { margin: -4px 0 10px; font-size: 13px; }
 .af-summary:empty { display: none; }
 @media (max-width: 560px) {
-  .af-more-btn { display: inline-flex; }
-  .af-more { display: none; }
-  .af-more.open { display: flex; }
-  .af-main label, .af-more label { flex: 1 1 45%; }
+  .af-more label { flex: 1 1 45%; }
 }
+/* Icon status chips: compact, name in the tooltip */
+.qf-chip.qf-icon { padding: 3px 8px; font-size: 15px; display: inline-flex; align-items: center; gap: 4px; }
+.qf-chip.qf-icon .qf-n { font-size: 11px; }
