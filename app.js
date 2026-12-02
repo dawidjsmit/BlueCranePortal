@@ -3813,7 +3813,14 @@ function renderPeople() {
 
 /* ---------- User activity log (trustee) ----------
    For now only log-ins are recorded (by a database trigger, migration 26). */
-const ACTIVITY_LABEL = { login: "Logged in", app_open: "Opened the app" };
+const ACTIVITY_LABEL = {
+  login: "Logged in", app_open: "Opened the app",
+  // Trustee user admin (migration 46): done BY this user TO the target user.
+  user_created: "👤 Created user", user_linked: "🔗 Linked / approved user", user_role_changed: "🔁 Changed role / status of",
+  user_name_changed: "✏️ Changed name of", user_email_changed: "✉️ Changed email of", user_password_set: "🔑 Set password for",
+  user_deactivated: "🚫 Deactivated user", user_reactivated: "♻️ Reactivated user",
+  ticket_deleted: "🗑️ Deleted ticket",
+};
 let activityFilter = null;     // { from: "yyyy-mm-dd", to: "yyyy-mm-dd", user: "" }
 let activityPreset = false;    // true when opened from a user's row on the Users screen
 
@@ -3878,20 +3885,24 @@ async function loadActivityList() {
   let q = sb.from("user_activity").select("*").order("occurred_at", { ascending: false }).limit(2000);
   if (f.from) q = q.gte("occurred_at", dayStart(f.from).toISOString());
   if (f.to) { const end = dayStart(f.to); end.setDate(end.getDate() + 1); q = q.lt("occurred_at", end.toISOString()); }
-  if (f.user) q = q.eq("profile_id", f.user);
-  const { data, error } = await q;
+  // A user's activity: what they did, and what trustees did to their user record.
+  const forUser = (qq) => (f.user ? qq.or(`profile_id.eq.${f.user},target_profile_id.eq.${f.user}`) : qq);
+  let { data, error } = await forUser(q);
+  if (error && f.user && /target_profile_id/.test(error.message)) ({ data, error } = await q.eq("profile_id", f.user));  // before migration 46
   if (activityFilter !== f || !$("#act-list")) return; // filters changed while loading
   if (error) {
     box.innerHTML = `<div class="empty">⚠️ ${esc(/user_activity/.test(error.message)
       ? "The activity log isn't set up yet — run 26_user_activity_log.sql (see SETUP.md)." : error.message)}</div>`;
     return;
   }
+  const who = (id) => { const p = state.profiles.find((x) => x.id === id); return p ? (realName(p) || p.email) : "(unknown user)"; };
   const rows = (data || []).map((a) => {
     const p = state.profiles.find((x) => x.id === a.profile_id);
-    return `<tr>
+    const target = a.target_profile_id ? ` <strong>${esc(who(a.target_profile_id))}</strong>` : "";
+    return `<tr${a.target_profile_id || a.activity === "ticket_deleted" ? ' class="act-admin"' : ""}>
       <td style="white-space:nowrap">${fmtDateTimeFull(a.occurred_at)}</td>
       <td>${esc(p ? (p.full_name || p.email) : "(unknown user)")}${p && realName(p) ? `<div class="muted tiny">${esc(p.email)}</div>` : ""}</td>
-      <td>${esc(ACTIVITY_LABEL[a.activity] || a.activity)}</td>
+      <td>${esc(ACTIVITY_LABEL[a.activity] || a.activity)}${target}${a.details ? `<div class="muted tiny">${esc(a.details)}</div>` : ""}</td>
     </tr>`;
   }).join("");
   box.innerHTML = `

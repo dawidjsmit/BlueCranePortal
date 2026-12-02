@@ -43,6 +43,14 @@ function json(body: unknown, status = 200) {
 // All errors go back as { error } with HTTP 200 so the app can show the message.
 const fail = (message: string) => json({ error: message });
 
+// User activity: record what a trustee did to a user (migration 46). Never blocks the action.
+// deno-lint-ignore no-explicit-any
+async function logAdmin(admin: any, actor: string, activity: string, target: string, details?: string) {
+  try {
+    await admin.from("user_activity").insert({ profile_id: actor, activity, target_profile_id: target, details: details ?? null });
+  } catch (_) { /* before migration 46: nothing logged */ }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
@@ -116,6 +124,7 @@ Deno.serve(async (req) => {
         await admin.auth.admin.deleteUser(newId);
         return fail("Could not link the user, so nothing was saved: " + linkErr.message);
       }
+      await logAdmin(admin, callerId, "user_created", newId, `${fullName || email} (${email})`);
       return json({ ok: true, user_id: newId });
     }
 
@@ -157,6 +166,7 @@ Deno.serve(async (req) => {
       if (!target?.user) return fail("User not found.");
       const { error: pwErr } = await admin.auth.admin.updateUserById(userId, { password });
       if (pwErr) return fail("Could not set the password: " + pwErr.message);
+      await logAdmin(admin, callerId, "user_password_set", userId);
       return json({ ok: true });
     }
 
