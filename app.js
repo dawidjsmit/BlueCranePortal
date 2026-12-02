@@ -970,8 +970,7 @@ function renderAllTickets() {
 
   $("#main").innerHTML = `
     <div class="panel">
-      <div class="panel-head"><h2>📋 All Tickets</h2>
-        <button class="btn primary small" data-new-ticket>+ Log a ticket</button></div>
+      <div class="panel-head"><h2>📋 All Tickets</h2></div>
       <div id="af-chips" class="qf-row"></div>
       <div class="af-bar">
         <input type="search" id="af-q" placeholder="🔍 Search…" value="${esc(f.q)}" aria-label="Search tickets" />
