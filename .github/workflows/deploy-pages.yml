@@ -2,6 +2,12 @@ name: Deploy to GitHub Pages
 
 # Publishes the static site (index.html, styles.css, app.js) to GitHub Pages
 # every time main is updated. No build step — the files are served as-is.
+#
+# Reliability: the final "deploy" step sometimes fails on GitHub's side. It is
+# retried twice in the same run (after a short wait), using the same uploaded
+# files. If you ever need to deploy by hand, use Actions → Deploy to GitHub
+# Pages → "Run workflow". Don't use "Re-run" on a failed run: that uploads the
+# site a second time and the deploy then refuses to pick between the copies.
 
 on:
   push:
@@ -13,30 +19,52 @@ permissions:
   pages: write
   id-token: write
 
-# Allow one concurrent deployment; newer runs cancel in-progress ones.
+# One deployment at a time. A newer run waits for the current one to finish
+# instead of cancelling it halfway (GitHub's recommended setting for Pages).
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           # Serve the whole repo root (the app is plain static files).
           path: "."
 
       - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+        id: deploy1
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Wait before retrying
+        if: steps.deploy1.outcome == 'failure'
+        run: sleep 45
+
+      - name: Deploy to GitHub Pages (retry 1)
+        id: deploy2
+        if: steps.deploy1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Wait before the last retry
+        if: steps.deploy1.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        run: sleep 90
+
+      - name: Deploy to GitHub Pages (retry 2)
+        id: deploy3
+        if: steps.deploy1.outcome == 'failure' && steps.deploy2.outcome == 'failure'
+        uses: actions/deploy-pages@v5
