@@ -170,6 +170,18 @@ Ticket history gets automatic notes once sent (trigger): 📨 submitted and sent
 👤 assigned user cleared on a role change. Trustees deleting a ticket is recorded
 in User activity (🗑️ Deleted ticket, with heading, relates to, status, logger, date).
 
+**Audits** (migration 47, phase 1): Admin → Audit templates (trustees; hidden from
+helpers): name, description, applies to (units / communal entities / either, optionally
+one grouping or type), sections and ordered questions (Yes/No/N.A., Pass/Fail/N.A.,
+rating 1–5, number, short text, choice, date; required; comment; photo / photo
+required). A trustee links one template to a ticket about a unit or a specific
+communal entity (Log a ticket / Edit details); the questions are copied
+(`ticket_audits`, `ticket_audit_items`). Trustees and gardeners / service providers
+holding the ticket's role see and answer it while the ticket is sent and open;
+owners, tenants and occupants don't see audits. Complete locks it (required answers
+and photos checked); trustees can reopen. 📋 history notes for linked, removed,
+completed, reopened.
+
 **Ticket history names** (migration 41): each history entry stores `author_name`
 (and `author_id` / `author_role` are always the signed-in user who did it, by
 trigger), and each ticket stores `logged_by_name`. History shows the name (never
