@@ -203,6 +203,9 @@ in the SQL Editor the same way:
   per ticket (questions copied onto the ticket), answering, completing and reopening,
   and private audit photos.
 
+- **`48_audit_link_full_trustees.sql`** — only full trustees (not helper trustees)
+  can link, change or remove a ticket's audit.
+
 ### `manage-users` Edge Function (Add user / Deactivate)
 
 The Users screen's **+ Add user**, **Deactivate** and **Reactivate** buttons
