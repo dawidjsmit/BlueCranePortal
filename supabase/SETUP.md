@@ -199,6 +199,10 @@ in the SQL Editor the same way:
   changes, details updated, photos added / removed). Update the `manage-users`
   Edge Function too.
 
+- **`47_audits.sql`** — Audits: templates (sections + ordered questions), one audit
+  per ticket (questions copied onto the ticket), answering, completing and reopening,
+  and private audit photos.
+
 ### `manage-users` Edge Function (Add user / Deactivate)
 
 The Users screen's **+ Add user**, **Deactivate** and **Reactivate** buttons

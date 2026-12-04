@@ -157,6 +157,10 @@
           <label>Specific entity (optional) <select id="ticket-area"></select></label>
         </div>
         <label id="ticket-project-wrap" hidden>Project (optional) <select id="ticket-project"></select></label>
+        <div id="ticket-audit-wrap" hidden>
+          <label>Audit (optional) <select id="ticket-audit"></select></label>
+          <p class="muted tiny" id="ticket-audit-hint" style="margin:-8px 0 10px"></p>
+        </div>
         <label>Heading <input id="ticket-heading" required placeholder="e.g. Leaking geyser" /></label>
         <label>Detailed description <textarea id="ticket-description" rows="4"></textarea></label>
         <p class="muted tiny">After saving you can attach photos, then Submit &amp; send.</p>
@@ -759,6 +763,36 @@
       <div class="modal-actions">
         <button type="button" class="btn ghost" id="ticketdel-cancel">Cancel</button>
         <button type="button" class="btn danger" id="ticketdel-confirm">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Audit template editor (trustees) -->
+  <div class="modal-overlay" id="audittpl-modal">
+    <div class="modal wide">
+      <h3 id="audittpl-modal-title">Add audit template</h3>
+      <form id="audittpl-form" novalidate>
+        <div id="audittpl-body"></div>
+        <p id="audittpl-msg" class="login-msg"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" data-close>Cancel</button>
+          <button type="submit" class="btn primary">Save template</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Conduct / view an audit (on top of the ticket window) -->
+  <div class="modal-overlay" id="audit-modal">
+    <div class="modal wide">
+      <div class="modal-close-bar"><button type="button" class="modal-close" id="audit-close" title="Close" aria-label="Close">✕ Close</button></div>
+      <div id="audit-head"></div>
+      <div id="audit-body"></div>
+      <p id="audit-msg" class="login-msg"></p>
+      <div class="modal-actions aud-foot">
+        <button type="button" class="btn ghost small" id="audit-prev">◀ Previous</button>
+        <button type="button" class="btn ghost small" id="audit-next">Next ▶</button>
+        <button type="button" class="btn primary small" id="audit-complete">✅ Complete audit</button>
       </div>
     </div>
   </div>

@@ -73,7 +73,7 @@ const ROUTE_ROLES = ["trustee", "owner", "tenant", "occupant", "gardener", "serv
 
 let sb = null;        // supabase client
 let me = null;        // current profile row
-let state = { units: [], requests: [], profiles: [], layouts: [], owners: [], tenants: [], occupants: [], pets: [], unitPhotos: [], members: [], tickets: [], ticketTypes: [], ticketPhotos: [], conductDoc: null, areaTypes: [], areas: [], areaPhotos: [], registry: { trustees: [], gardeners: [], providers: [] }, unitOwners: [], ticketStatusInfo: [], helperIds: new Set(), areaGroups: [], projects: [], projectStatuses: [], projectUnits: [], projectAreas: [], projectProviders: [], planItems: [], planStatuses: [], planItemProjects: [], gardenTasks: [] };
+let state = { units: [], requests: [], profiles: [], layouts: [], owners: [], tenants: [], occupants: [], pets: [], unitPhotos: [], members: [], tickets: [], ticketTypes: [], ticketPhotos: [], conductDoc: null, areaTypes: [], areas: [], areaPhotos: [], registry: { trustees: [], gardeners: [], providers: [] }, unitOwners: [], ticketStatusInfo: [], helperIds: new Set(), areaGroups: [], projects: [], projectStatuses: [], projectUnits: [], projectAreas: [], projectProviders: [], planItems: [], planStatuses: [], planItemProjects: [], gardenTasks: [], auditTemplates: [], ticketAudits: [] };
 let recovering = false; // true while handling a password-reset link
 let aiEngagementRows = []; // cache for the trustee AI-engagement screen
 
@@ -296,7 +296,7 @@ function isHelper() { return isTrustee() && !!me.is_helper; }
 const HELPER_HIDDEN_VIEWS = new Set(["units", "owners", "tenants", "occupants", "pets", "areas", "areadetail",
   "reg-trustees", "reg-gardeners", "reg-providers", "projects", "projectdetail", "plan",
   "layouts", "areagroups", "areatypes", "gardentasks", "planstatuses", "projectstatuses",
-  "ticketstatuses", "tickettypes", "aiengagement", "users", "activity"]);
+  "ticketstatuses", "tickettypes", "aiengagement", "users", "activity", "audittemplates"]);
 function isAssignee() { return me.role === "gardener" || me.role === "service_provider"; }
 function isResident() { return me.role === "owner" || me.role === "tenant" || me.role === "occupant"; }
 function amOccupantOf(unitId) {
@@ -429,6 +429,7 @@ function navGroups() {
         { id: "layouts", label: "Layouts", ico: "📐" },
         { id: "areagroups", label: "Communal entity groupings", ico: "🗂️" },
         { id: "areatypes", label: "Communal entity types", ico: "🏷️" },
+        { id: "audittemplates", label: "Audit templates", ico: "📝" },
         { id: "gardentasks", label: "Gardening tasks", ico: "✂️" },
         { id: "planstatuses", label: "Plan statuses", ico: "🚩" },
         { id: "projectstatuses", label: "Project statuses", ico: "📌" },
@@ -478,7 +479,7 @@ function buildTabs() {
 
 /* ---------- Data loading (RLS filters automatically) ---------- */
 async function loadData() {
-  const [units, tickets, profiles, layouts, owners, tenants, occupants, pets, unitPhotos, members, ticketTypes, ticketPhotos, conductDocs, areaTypes, areas, areaPhotos, regTrustees, regGardeners, regProviders, unitOwners, ticketStatusInfo, lastLogins, areaGroups, projects, projectStatuses, projectUnits, projectAreas, projectProviders, planItems, planStatuses, planItemProjects, gardenTasks, helperIds] = await Promise.all([
+  const [units, tickets, profiles, layouts, owners, tenants, occupants, pets, unitPhotos, members, ticketTypes, ticketPhotos, conductDocs, areaTypes, areas, areaPhotos, regTrustees, regGardeners, regProviders, unitOwners, ticketStatusInfo, lastLogins, areaGroups, projects, projectStatuses, projectUnits, projectAreas, projectProviders, planItems, planStatuses, planItemProjects, gardenTasks, helperIds, auditTemplates, ticketAudits] = await Promise.all([
     sb.from("units").select("*").order("number"),
     sb.from("tickets").select("*").order("created_at", { ascending: false }),
     isTrustee() ? sb.from("profiles").select("*").order("created_at") : Promise.resolve({ data: [] }),
@@ -517,6 +518,10 @@ async function loadData() {
     isTrustee() || me.role === "gardener" ? sb.from("gardening_tasks").select("*") : Promise.resolve({ data: [] }),
     // Which users are helper trustees (empty until migration 40 is run).
     sb.rpc("helper_trustee_ids"),
+    // Audits (migration 47): templates for trustees; ticket audits for whoever may see them.
+    isTrustee() ? sb.from("audit_templates").select("*, audit_sections(*), audit_questions(*)") : Promise.resolve({ data: [] }),
+    isTrustee() || ["gardener", "service_provider"].includes(me.role)
+      ? sb.from("ticket_audits").select("*, ticket_audit_items(id, required, answer, photo_required, photo_path)") : Promise.resolve({ data: [] }),
   ]);
   state.units = (units.data || []).slice().sort(unitCompare);
   state.tickets = tickets.data || [];
@@ -561,6 +566,8 @@ async function loadData() {
   };
   state.unitOwners = unitOwners.data || [];
   state.ticketStatusInfo = ticketStatusInfo.data || [];
+  state.auditTemplates = (auditTemplates.data || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+  state.ticketAudits = ticketAudits.data || [];
   state.helperIds = new Set(Array.isArray(helperIds.data) ? helperIds.data : []);
   state.lastLogin = Object.fromEntries((lastLogins.data || []).map((r) => [r.profile_id, r.last_used || r.last_login]));
   aiEngagementRows = []; // force AI-engagement list to reload fresh
@@ -703,6 +710,7 @@ function showView(name) {
     planstatuses: renderPlanStatuses,
     garden: () => renderGarden(true),
     gardentasks: renderGardenTasks,
+    audittemplates: renderAuditTemplates,
     activity: renderActivity,
   }[name];
   if (render) render();
@@ -1081,7 +1089,7 @@ function ticketRow(t, showLogger = true) {
   return `<tr class="clickable-row">
     <td ${open} class="tg-main"><strong>${esc(t.heading)}</strong>${ticketRelatesCell(t)}</td>
     <td ${open} class="tg-stack">
-      <div>${esc(ticketTypeName(t.type_id))}</div>
+      <div>${esc(ticketTypeName(t.type_id))}${ticketAuditFor(t.id) ? ` <span class="aud-mark" title="Audit: ${esc(ticketAuditFor(t.id).template_name)}">📋${ticketAuditFor(t.id).status === "completed" ? "✓" : ""}</span>` : ""}</div>
       <div class="muted tiny"><span title="Assigned to Role">👥</span> <strong>${t.assigned_role ? esc(ROLE_LABEL[t.assigned_role] || t.assigned_role) : "—"}</strong></div>
       ${user}
       <div class="muted tiny"><span title="Due Date">📅</span> ${dueDateHtml(t, "—")}</div>
@@ -2946,6 +2954,418 @@ document.addEventListener("click", async (e) => {
   });
 });
 
+/* ---------- Audits (migration 47) ----------
+   Templates (Admin → Audit templates) with sections and ordered questions.
+   A trustee links one template to a ticket about a unit or a specific
+   communal entity; the questions are copied onto the ticket. The person
+   handling the ticket answers them and completes the audit. */
+const AUDIT_TYPES = {
+  yesno:    { label: "Yes / No / N.A.",     options: ["Yes", "No", "N.A."] },
+  passfail: { label: "Pass / Fail / N.A.",  options: ["Pass", "Fail", "N.A."] },
+  rating:   { label: "Rating 1–5",          options: ["1", "2", "3", "4", "5"] },
+  number:   { label: "Number" },
+  text:     { label: "Short text" },
+  choice:   { label: "Choice from a list" },
+  date:     { label: "Date" },
+};
+const AUDIT_APPLIES = { unit: "Units", area: "Communal entities", either: "Units or communal entities" };
+const ticketAuditFor = (ticketId) => state.ticketAudits.find((a) => a.ticket_id === ticketId) || null;
+
+function auditCounts(items) {
+  const n = items.length;
+  const answered = items.filter((i) => i.answer != null && i.answer !== "").length;
+  const failed = items.filter((i) => i.answer === "Fail").length;
+  const missing = items.filter((i) => (i.required && (i.answer == null || i.answer === "")) || (i.photo_required && !i.photo_path)).length;
+  return { n, answered, failed, missing };
+}
+
+/* ===== Templates list ===== */
+function renderAuditTemplates() {
+  const rows = state.auditTemplates.map((t) => {
+    const nQ = (t.audit_questions || []).length, nS = (t.audit_sections || []).length;
+    const limit = t.area_type_id ? areaTypeFullName(t.area_type_id) : t.area_group_id ? areaGroupName(t.area_group_id) : "";
+    return `<tr class="${t.active ? "" : "inactive-row"}">
+      <td><strong>${esc(t.name)}</strong>${t.description ? `<div class="muted tiny">${esc(t.description)}</div>` : ""}</td>
+      <td>${esc(AUDIT_APPLIES[t.applies_to] || t.applies_to)}${limit ? `<div class="muted tiny">only ${esc(limit)}</div>` : ""}</td>
+      <td>${nS} section${nS === 1 ? "" : "s"} · ${nQ} question${nQ === 1 ? "" : "s"}</td>
+      <td>${t.active ? '<span class="pill approved">Active</span>' : '<span class="pill rejected">Hidden</span>'}</td>
+      <td style="text-align:right"><button class="btn ghost small" data-edit-audittpl="${t.id}">Edit</button></td>
+    </tr>`;
+  }).join("");
+  $("#main").innerHTML = `
+    <div class="panel">
+      <div class="panel-head"><h2>📝 Audit templates</h2>
+        <button class="btn primary small" id="add-audittpl-btn">+ Add template</button></div>
+      <p class="muted tiny">Sets of questions that make up an audit. A trustee links one to a ticket about a unit or a specific communal entity; whoever handles the ticket answers it. Changing a template doesn't change audits already linked to tickets.</p>
+      <div class="table-wrap"><table><thead><tr>
+        <th>Name</th><th>Applies to</th><th>Questions</th><th>Status</th><th></th>
+      </tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">No audit templates yet.</td></tr>`}</tbody></table></div>
+    </div>`;
+  $("#add-audittpl-btn").addEventListener("click", () => openAuditTemplateModal(null));
+}
+
+/* ===== Template editor ===== */
+let atpl = null;   // the template being edited (in memory until saved)
+const newQuestion = () => ({ text: "", hint: "", answer_type: "passfail", choices: [], required: true, allow_comment: true, allow_photo: false, photo_required: false });
+
+function openAuditTemplateModal(t) {
+  if (t) {
+    const secs = (t.audit_sections || []).slice().sort((a, b) => a.position - b.position);
+    atpl = { id: t.id, name: t.name, description: t.description || "", applies_to: t.applies_to,
+      area_group_id: t.area_group_id || "", area_type_id: t.area_type_id || "", active: t.active,
+      sections: secs.map((s) => ({ title: s.title,
+        questions: (t.audit_questions || []).filter((q) => q.section_id === s.id).sort((a, b) => a.position - b.position)
+          .map((q) => ({ text: q.text, hint: q.hint || "", answer_type: q.answer_type, choices: q.choices || [],
+            required: q.required, allow_comment: q.allow_comment, allow_photo: q.allow_photo, photo_required: q.photo_required })) })) };
+  } else {
+    atpl = { id: null, name: "", description: "", applies_to: "either", area_group_id: "", area_type_id: "", active: true,
+      sections: [{ title: "General", questions: [newQuestion()] }] };
+  }
+  $("#audittpl-modal-title").textContent = t ? "Edit audit template" : "Add audit template";
+  $("#audittpl-msg").textContent = "";
+  renderAuditTemplateEditor();
+  $("#audittpl-modal").classList.add("active");
+}
+
+function renderAuditTemplateEditor() {
+  const a = atpl;
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
+  const limitOpts = opt("", "Any communal entity", a.area_type_id ? "t:" + a.area_type_id : a.area_group_id ? "g:" + a.area_group_id : "") +
+    (state.areaGroups.length ? `<optgroup label="Only this grouping">${state.areaGroups.map((g) => opt("g:" + g.id, g.name, a.area_group_id && !a.area_type_id ? "g:" + a.area_group_id : "")).join("")}</optgroup>` : "") +
+    `<optgroup label="Only this type">${typesByGrouping(state.areaTypes).map((ty) => opt("t:" + ty.id, areaTypeLabel(ty), a.area_type_id ? "t:" + a.area_type_id : "")).join("")}</optgroup>`;
+  const qHtml = (q, si, qi, last) => `
+    <div class="atq">
+      <div class="atq-head">
+        <span class="atq-n">${qi + 1}.</span>
+        <input class="atq-text" data-atq="${si}|${qi}|text" value="${esc(q.text)}" placeholder="Question, e.g. Is the geyser free of leaks?" />
+        <span class="atq-tools">
+          <button type="button" class="icon-btn" data-atq-move="${si}|${qi}|-1" title="Move up" aria-label="Move up" ${qi === 0 ? "disabled" : ""}>↑</button>
+          <button type="button" class="icon-btn" data-atq-move="${si}|${qi}|1" title="Move down" aria-label="Move down" ${last ? "disabled" : ""}>↓</button>
+          <button type="button" class="icon-btn" data-atq-del="${si}|${qi}" title="Remove question" aria-label="Remove question">✕</button>
+        </span>
+      </div>
+      <div class="atq-body">
+        <label>Answer <select data-atq="${si}|${qi}|answer_type">${Object.entries(AUDIT_TYPES).map(([k, v]) => opt(k, v.label, q.answer_type)).join("")}</select></label>
+        ${q.answer_type === "choice" ? `<label>Choices (one per line) <textarea rows="3" data-atq="${si}|${qi}|choices">${esc((q.choices || []).join("\n"))}</textarea></label>` : ""}
+        <label>Hint (optional) <input data-atq="${si}|${qi}|hint" value="${esc(q.hint)}" placeholder="Help for the person answering" /></label>
+        <div class="atq-flags">
+          <label class="check"><input type="checkbox" data-atq="${si}|${qi}|required" ${q.required ? "checked" : ""} /> Required</label>
+          <label class="check"><input type="checkbox" data-atq="${si}|${qi}|allow_comment" ${q.allow_comment ? "checked" : ""} /> Comment</label>
+          <label class="check"><input type="checkbox" data-atq="${si}|${qi}|allow_photo" ${q.allow_photo || q.photo_required ? "checked" : ""} /> Photo</label>
+          <label class="check"><input type="checkbox" data-atq="${si}|${qi}|photo_required" ${q.photo_required ? "checked" : ""} /> Photo required</label>
+        </div>
+      </div>
+    </div>`;
+  $("#audittpl-body").innerHTML = `
+    <label>Name <input id="atpl-name" value="${esc(a.name)}" placeholder="e.g. Unit move-out inspection" /></label>
+    <label>Description <textarea id="atpl-description" rows="2">${esc(a.description)}</textarea></label>
+    <div class="row">
+      <label>Applies to <select id="atpl-applies">${Object.entries(AUDIT_APPLIES).map(([k, v]) => opt(k, v, a.applies_to)).join("")}</select></label>
+      ${a.applies_to !== "unit" ? `<label>Communal entities <select id="atpl-limit">${limitOpts}</select></label>` : ""}
+    </div>
+    <label class="check"><input type="checkbox" id="atpl-active" ${a.active ? "checked" : ""} /> Active (can be linked to tickets)</label>
+    ${a.sections.map((s, si) => `
+      <div class="ats">
+        <div class="ats-head">
+          <input class="ats-title" data-ats="${si}" value="${esc(s.title)}" placeholder="Section title, e.g. Kitchen" />
+          <span class="atq-tools">
+            <button type="button" class="icon-btn" data-ats-move="${si}|-1" title="Move section up" aria-label="Move section up" ${si === 0 ? "disabled" : ""}>↑</button>
+            <button type="button" class="icon-btn" data-ats-move="${si}|1" title="Move section down" aria-label="Move section down" ${si === a.sections.length - 1 ? "disabled" : ""}>↓</button>
+            <button type="button" class="icon-btn" data-ats-del="${si}" title="Remove section" aria-label="Remove section">✕</button>
+          </span>
+        </div>
+        ${s.questions.map((q, qi) => qHtml(q, si, qi, qi === s.questions.length - 1)).join("")}
+        <button type="button" class="link-btn" data-atq-add="${si}">+ Add question</button>
+      </div>`).join("")}
+    <button type="button" class="btn ghost small" id="ats-add">+ Add section</button>`;
+}
+
+// Editor: typing updates the model; structure changes re-draw the form.
+document.addEventListener("input", (e) => {
+  if (!atpl || !e.target.closest || !e.target.closest("#audittpl-modal")) return;
+  const t = e.target;
+  if (t.id === "atpl-name") atpl.name = t.value;
+  if (t.id === "atpl-description") atpl.description = t.value;
+  if (t.dataset.ats !== undefined) atpl.sections[+t.dataset.ats].title = t.value;
+  if (t.dataset.atq) {
+    const [si, qi, k] = t.dataset.atq.split("|"); const q = atpl.sections[+si].questions[+qi];
+    if (k === "text" || k === "hint") q[k] = t.value;
+    if (k === "choices") q.choices = t.value.split("\n");
+  }
+});
+document.addEventListener("change", (e) => {
+  if (!atpl || !e.target.closest || !e.target.closest("#audittpl-modal")) return;
+  const t = e.target;
+  if (t.id === "atpl-applies") { atpl.applies_to = t.value; renderAuditTemplateEditor(); }
+  if (t.id === "atpl-limit") { const [k, id] = (t.value || ":").split(":"); atpl.area_group_id = k === "g" ? id : ""; atpl.area_type_id = k === "t" ? id : ""; }
+  if (t.id === "atpl-active") atpl.active = t.checked;
+  if (t.dataset.atq) {
+    const [si, qi, k] = t.dataset.atq.split("|"); const q = atpl.sections[+si].questions[+qi];
+    if (k === "answer_type") { q.answer_type = t.value; renderAuditTemplateEditor(); }
+    if (["required", "allow_comment", "allow_photo", "photo_required"].includes(k)) {
+      q[k] = t.checked;
+      if (k === "photo_required" && t.checked) q.allow_photo = true;
+      if (k === "allow_photo" && !t.checked) q.photo_required = false;
+      renderAuditTemplateEditor();
+    }
+  }
+});
+document.addEventListener("click", (e) => {
+  if (!atpl || !e.target.closest || !e.target.closest("#audittpl-modal")) return;
+  const b = e.target.closest("button"); if (!b) return;
+  const S = atpl.sections;
+  const swap = (arr, i, j) => { if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
+  if (b.id === "ats-add") { S.push({ title: "", questions: [newQuestion()] }); renderAuditTemplateEditor(); }
+  else if (b.dataset.atsMove) { const [si, d] = b.dataset.atsMove.split("|").map(Number); swap(S, si, si + d); renderAuditTemplateEditor(); }
+  else if (b.dataset.atsDel !== undefined) {
+    const si = +b.dataset.atsDel;
+    if (S.length === 1) { setMsg("audittpl-msg", "\u26a0\ufe0f A template needs at least one section.", false); return; }
+    S.splice(si, 1); renderAuditTemplateEditor();
+  }
+  else if (b.dataset.atqAdd !== undefined) { S[+b.dataset.atqAdd].questions.push(newQuestion()); renderAuditTemplateEditor(); }
+  else if (b.dataset.atqMove) { const [si, qi, d] = b.dataset.atqMove.split("|").map(Number); swap(S[si].questions, qi, qi + d); renderAuditTemplateEditor(); }
+  else if (b.dataset.atqDel) { const [si, qi] = b.dataset.atqDel.split("|").map(Number); S[si].questions.splice(qi, 1); renderAuditTemplateEditor(); }
+});
+
+$("#audittpl-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const a = atpl;
+  if (!a.name.trim()) { setMsg("audittpl-msg", "\u26a0\ufe0f Please enter the template name.", false); return; }
+  const sections = a.sections.map((s) => ({ title: s.title.trim(), questions: s.questions.map((q) => ({
+    text: q.text.trim(), hint: q.hint.trim(), answer_type: q.answer_type,
+    choices: q.answer_type === "choice" ? q.choices.map((c) => c.trim()).filter(Boolean) : [],
+    required: q.required, allow_comment: q.allow_comment, allow_photo: q.allow_photo || q.photo_required, photo_required: q.photo_required })) }));
+  if (sections.some((s) => !s.title)) { setMsg("audittpl-msg", "\u26a0\ufe0f Every section needs a title.", false); return; }
+  if (!sections.some((s) => s.questions.length)) { setMsg("audittpl-msg", "\u26a0\ufe0f Add at least one question.", false); return; }
+  if (sections.some((s) => s.questions.some((q) => !q.text))) { setMsg("audittpl-msg", "\u26a0\ufe0f Every question needs text.", false); return; }
+  if (sections.some((s) => s.questions.some((q) => q.answer_type === "choice" && q.choices.length < 2))) {
+    setMsg("audittpl-msg", "\u26a0\ufe0f A choice question needs at least two choices.", false); return;
+  }
+  const { error } = await sb.rpc("save_audit_template", {
+    p_id: a.id, p_name: a.name.trim(), p_description: a.description.trim(), p_applies_to: a.applies_to,
+    p_group: a.applies_to === "unit" ? null : a.area_group_id || null, p_type: a.applies_to === "unit" ? null : a.area_type_id || null,
+    p_active: a.active, p_sections: sections,
+  });
+  if (error) {
+    setMsg("audittpl-msg", "\u26a0\ufe0f " + (/save_audit_template/.test(error.message) && /not find|does not exist/.test(error.message)
+      ? "Run supabase/47_audits.sql first." : error.message.includes("duplicate") ? "That template name already exists." : error.message), false);
+    return;
+  }
+  atpl = null;
+  closeOverlays();
+  await loadData();
+  refreshActiveView();
+});
+
+/* ===== Linking a template on the ticket form (trustees) ===== */
+// Templates that fit what the ticket relates to (unit, or a SPECIFIC communal entity).
+function auditTemplatesFor(relates, unitId, areaId) {
+  if (relates === "unit" && unitId) return state.auditTemplates.filter((t) => t.applies_to !== "area");
+  if (relates === "area" && areaId) {
+    const a = state.areas.find((x) => x.id === areaId);
+    const ty = a && state.areaTypes.find((x) => x.id === a.type_id);
+    return state.auditTemplates.filter((t) => t.applies_to !== "unit"
+      && (!t.area_type_id || (a && a.type_id === t.area_type_id))
+      && (!t.area_group_id || (ty && ty.group_id === t.area_group_id)));
+  }
+  return [];
+}
+function fillTicketAuditOptions() {
+  const wrap = $("#ticket-audit-wrap");
+  if (!wrap) return;
+  wrap.hidden = !isTrustee();
+  if (!isTrustee()) return;
+  const sel = $("#ticket-audit");
+  const cur = sel.dataset.current || "";
+  const keep = sel.value || cur;
+  const list = auditTemplatesFor(getRelates(), $("#ticket-unit").value, $("#ticket-area").value)
+    .filter((t) => t.active || t.id === cur).sort((a, b) => a.name.localeCompare(b.name));
+  if (cur && !list.some((t) => t.id === cur)) { const c = state.auditTemplates.find((t) => t.id === cur); if (c) list.unshift(c); }
+  sel.innerHTML = `<option value="">— no audit —</option>` +
+    list.map((t) => `<option value="${t.id}" ${t.id === keep ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+  const r = getRelates();
+  $("#ticket-audit-hint").textContent = r === "area" && !$("#ticket-area").value
+    ? "Choose a specific communal entity to link an audit." : r === "none" ? "Audits need a unit or a specific communal entity." : "";
+  sel.disabled = !list.length && !cur;
+}
+document.addEventListener("change", (e) => {
+  if (["ticket-unit", "ticket-area", "ticket-areatype"].includes(e.target.id) || e.target.name === "ticket-relates") fillTicketAuditOptions();
+});
+
+/* ===== Ticket window: the audit panel ===== */
+const canConductAudit = (t, au) => !!au && au.status === "open" && !["create", "complete", "cancelled"].includes(t.status)
+  && (isTrustee() || (["gardener", "service_provider"].includes(me.role) && iHoldAssignedRole(t)));
+
+function auditPanel(t) {
+  const au = ticketAuditFor(t.id);
+  if (!au) return "";
+  const c = auditCounts(au.ticket_audit_items || []);
+  const done = au.status === "completed";
+  const conduct = canConductAudit(t, au);
+  return `
+    <div class="audit-panel${done ? " done" : ""}">
+      <div><strong>📋 Audit: ${esc(au.template_name)}</strong>
+        <span class="pill ${done ? "approved" : "pending"}">${done ? "Completed" : "Open"}</span></div>
+      <div class="muted tiny">${c.answered} of ${c.n} answered${c.failed ? ` · <span class="overdue">${c.failed} failed</span>` : ""}${done && au.completed_by_name ? ` · completed by ${esc(au.completed_by_name)} on ${esc(fmtDay(au.completed_at))}` : ""}${t.status === "create" ? " · can be answered once the ticket is sent" : ""}</div>
+      <div class="audit-panel-actions">
+        <button type="button" class="btn ${conduct ? "primary" : "ghost"} small" data-open-audit="${au.id}">${conduct ? "▶ Conduct audit" : "👁 View answers"}</button>
+        ${done && isTrustee() ? `<button type="button" class="link-btn" data-reopen-audit="${au.id}">Reopen</button>` : ""}
+      </div>
+    </div>`;
+}
+
+/* ===== Conducting / viewing an audit ===== */
+let audCtx = null;   // { audit, ticket, items, sections: [{title, items}], idx, editable }
+
+async function openAuditModal(auditId) {
+  const au = state.ticketAudits.find((a) => a.id === auditId);
+  const t = au && state.tickets.find((x) => x.id === au.ticket_id);
+  if (!au || !t) return;
+  const { data, error } = await sb.from("ticket_audit_items").select("*").eq("audit_id", auditId);
+  if (error) { setMsg("ticket-photo-msg", "\u26a0\ufe0f " + error.message, false); return; }
+  const items = (data || []).sort((a, b) => a.section_pos - b.section_pos || a.position - b.position);
+  await signPaths(items.map((i) => i.photo_path));
+  const sections = [];
+  items.forEach((i) => {
+    const last = sections[sections.length - 1];
+    if (last && last.pos === i.section_pos) last.items.push(i); else sections.push({ pos: i.section_pos, title: i.section_title, items: [i] });
+  });
+  audCtx = { audit: au, ticket: t, items, sections, idx: 0, editable: canConductAudit(t, au) };
+  $("#audit-msg").textContent = "";
+  renderAuditModal();
+  $("#audit-modal").classList.add("active");
+}
+
+function auditAnswerInput(i, ed) {
+  const v = i.answer == null ? "" : i.answer;
+  const dis = ed ? "" : "disabled";
+  const T = AUDIT_TYPES[i.answer_type] || {};
+  if (T.options) {
+    return `<div class="aud-opts">${T.options.map((o) =>
+      `<button type="button" class="aud-opt${v === o ? " on" : ""}${o === "Fail" || o === "No" ? " neg" : ""}" data-aud-ans="${i.id}" data-val="${esc(o)}" ${dis}>${esc(o)}</button>`).join("")}</div>`;
+  }
+  if (i.answer_type === "choice") {
+    return `<select data-aud-field="${i.id}" ${dis}><option value="">— choose —</option>${(i.choices || []).map((c) => `<option ${c === v ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>`;
+  }
+  if (i.answer_type === "number") return `<input type="text" inputmode="decimal" data-aud-field="${i.id}" value="${esc(v)}" ${dis} />`;
+  if (i.answer_type === "date") return `<input type="date" data-aud-field="${i.id}" value="${esc(v)}" ${dis} />`;
+  return `<textarea rows="2" data-aud-field="${i.id}" ${dis}>${esc(v)}</textarea>`;
+}
+
+function renderAuditModal() {
+  const C = audCtx; if (!C) return;
+  const ed = C.editable;
+  const c = auditCounts(C.items);
+  const sec = C.sections[C.idx];
+  const secMissing = (s) => auditCounts(s.items).missing;
+  $("#audit-head").innerHTML = `
+    <h3>📋 ${esc(C.audit.template_name)}</h3>
+    <div class="muted tiny">${esc(C.ticket.heading)} · ${esc(ticketRelatesDetail(C.ticket))}</div>
+    <div class="aud-progress"><span style="width:${c.n ? Math.round((c.answered / c.n) * 100) : 0}%"></span></div>
+    <div class="muted tiny">${c.answered} of ${c.n} answered${c.failed ? ` · <span class="overdue">${c.failed} failed</span>` : ""}${c.missing && ed ? ` · ${c.missing} required still open` : ""}${C.audit.status === "completed" ? " · completed (read-only)" : !ed ? " · read-only" : ""}</div>
+    <div class="aud-secs">${C.sections.map((s, k) => `<button type="button" class="qf-chip${k === C.idx ? " active" : ""}" data-aud-sec="${k}">${esc(s.title)} <span class="qf-n">${auditCounts(s.items).answered}/${s.items.length}</span>${ed && secMissing(s) ? " •" : ""}</button>`).join("")}</div>`;
+  $("#audit-body").innerHTML = `
+    <h4 class="aud-sec-title">${esc(sec.title)} <span class="muted tiny">· section ${C.idx + 1} of ${C.sections.length}</span></h4>
+    ${sec.items.map((i, n) => {
+      const need = (i.required && (i.answer == null || i.answer === "")) || (i.photo_required && !i.photo_path);
+      return `<div class="aud-q${need && ed ? " need" : ""}">
+        <div class="aud-q-text"><strong>${n + 1}. ${esc(i.text)}</strong>${i.required ? ' <span class="muted tiny">*</span>' : ""}</div>
+        ${i.hint ? `<div class="muted tiny">${esc(i.hint)}</div>` : ""}
+        ${auditAnswerInput(i, ed)}
+        ${i.allow_comment ? (ed ? `<textarea rows="1" class="aud-comment" data-aud-comment="${i.id}" placeholder="Comment (optional)">${esc(i.comment || "")}</textarea>`
+          : i.comment ? `<div class="aud-comment-ro">💬 ${esc(i.comment)}</div>` : "") : ""}
+        ${i.allow_photo ? `<div class="aud-photo">
+          ${i.photo_path ? `<a href="${publicUrl(i.photo_path)}" target="_blank" rel="noopener"><img src="${publicUrl(i.photo_path)}" alt="" /></a>` : ""}
+          ${ed ? `<label class="btn ghost small upload-label">📷 ${i.photo_path ? "Replace" : "Add"} photo${i.photo_required ? " *" : ""}<input type="file" accept="image/*" data-aud-photo="${i.id}" hidden /></label>
+                  ${i.photo_path ? `<button type="button" class="link-btn" data-aud-photo-del="${i.id}">Remove</button>` : ""}` : (!i.photo_path ? '<span class="muted tiny">No photo</span>' : "")}
+        </div>` : ""}
+        ${i.answered_by_name ? `<div class="muted tiny">Answered by ${esc(i.answered_by_name)}</div>` : ""}
+      </div>`;
+    }).join("")}`;
+  $("#audit-prev").disabled = C.idx === 0;
+  $("#audit-next").disabled = C.idx === C.sections.length - 1;
+  $("#audit-complete").hidden = !ed;
+}
+
+async function saveAuditItem(itemId, patch) {
+  const C = audCtx; const i = C && C.items.find((x) => x.id === itemId);
+  if (!i) return;
+  const before = { answer: i.answer, comment: i.comment, photo_path: i.photo_path };
+  Object.assign(i, patch);
+  const { error } = await sb.rpc("save_audit_answer", { p_item: i.id, p_answer: i.answer ?? null, p_comment: i.comment ?? null, p_photo: i.photo_path ?? null });
+  if (error) { Object.assign(i, before); setMsg("audit-msg", "\u26a0\ufe0f " + error.message, false); renderAuditModal(); return false; }
+  i.answered_by_name = me.full_name || me.email;
+  // keep the ticket window's counts in step
+  const au = state.ticketAudits.find((a) => a.id === C.audit.id);
+  const si = au && (au.ticket_audit_items || []).find((x) => x.id === i.id);
+  if (si) Object.assign(si, { answer: i.answer, photo_path: i.photo_path });
+  $("#audit-msg").textContent = "";
+  return true;
+}
+
+document.addEventListener("click", async (e) => {
+  const t = e.target;
+  if (!t.closest) return;
+  const open = t.closest("[data-open-audit]"); if (open) openAuditModal(open.dataset.openAudit);
+  const reo = t.closest("[data-reopen-audit]");
+  if (reo) {
+    if (!(await askConfirm("Reopen audit", "<p>Reopen this audit so its answers can be changed again?</p>", "Reopen"))) return;
+    const { error } = await sb.rpc("reopen_ticket_audit", { p_audit: reo.dataset.reopenAudit });
+    if (error) { setMsg("ticket-photo-msg", "\u26a0\ufe0f " + error.message, false); return; }
+    await loadData(); openTicket(currentTicketId);
+  }
+  if (!audCtx || !t.closest("#audit-modal")) return;
+  const C = audCtx;
+  const sec = t.closest("[data-aud-sec]"); if (sec) { C.idx = +sec.dataset.audSec; renderAuditModal(); }
+  if (t.id === "audit-prev" && C.idx > 0) { C.idx -= 1; renderAuditModal(); }
+  if (t.id === "audit-next" && C.idx < C.sections.length - 1) { C.idx += 1; renderAuditModal(); }
+  const ans = t.closest("[data-aud-ans]");
+  if (ans && C.editable) {
+    const i = C.items.find((x) => x.id === ans.dataset.audAns);
+    const val = ans.dataset.val === i.answer ? null : ans.dataset.val;   // tap again to clear
+    if (await saveAuditItem(i.id, { answer: val })) renderAuditModal();
+  }
+  const pdel = t.closest("[data-aud-photo-del]");
+  if (pdel && C.editable) {
+    if (!(await askConfirm("Remove photo", "<p>Remove the photo from this answer?</p>", "Remove"))) return;
+    const i = C.items.find((x) => x.id === pdel.dataset.audPhotoDel); const old = i.photo_path;
+    if (await saveAuditItem(i.id, { photo_path: null })) { deleteFile(old).catch(() => {}); renderAuditModal(); }
+  }
+  if (t.id === "audit-complete" && C.editable) {
+    const c = auditCounts(C.items);
+    if (c.missing) { setMsg("audit-msg", `\u26a0\ufe0f ${c.missing} required question(s) still need an answer or photo (sections marked •).`, false); return; }
+    if (!(await askConfirm("Complete audit", `<p>Complete this audit? ${c.answered} answered, ${c.failed} failed. The answers will be locked; a trustee can reopen it.</p>`, "Complete"))) return;
+    const { error } = await sb.rpc("complete_ticket_audit", { p_audit: C.audit.id });
+    if (error) { setMsg("audit-msg", "\u26a0\ufe0f " + error.message, false); return; }
+    audCtx = null;
+    $("#audit-modal").classList.remove("active");
+    await loadData(); openTicket(currentTicketId);
+  }
+});
+document.addEventListener("change", async (e) => {
+  const t = e.target;
+  if (!audCtx || !t.closest || !t.closest("#audit-modal")) return;
+  if (t.dataset.audField) await saveAuditItem(t.dataset.audField, { answer: t.value.trim() || null }) && renderAuditModal();
+  if (t.dataset.audComment) await saveAuditItem(t.dataset.audComment, { comment: t.value.trim() || null });
+  if (t.dataset.audPhoto) {
+    const file = t.files[0]; if (!file) return;
+    const i = audCtx.items.find((x) => x.id === t.dataset.audPhoto); const old = i.photo_path;
+    setMsg("audit-msg", "Uploading…", true);
+    try {
+      const path = await uploadFile(file, `audits/${audCtx.ticket.id}`);
+      if (await saveAuditItem(i.id, { photo_path: path })) {
+        await signPaths([path]);
+        if (old) deleteFile(old).catch(() => {});
+        renderAuditModal();
+      } else deleteFile(path).catch(() => {});
+    } catch (err) { setMsg("audit-msg", "\u26a0\ufe0f " + (err.message || "Upload failed"), false); }
+  }
+});
+$("#audit-close").addEventListener("click", async () => {
+  $("#audit-modal").classList.remove("active");
+  if (audCtx) { audCtx = null; openTicket(currentTicketId); }   // refresh the counts in the ticket window
+});
+
 /* ---------- Trustee-only registries: Trustees, Gardeners, Service providers ---------- */
 // One shared list + add/edit form, driven by the definitions below.
 const GENDER_LABEL = { male: "Male", female: "Female", other: "Other" };
@@ -4284,6 +4704,7 @@ async function openTicket(id) {
     <div class="ticket-meta">Logged by ${esc(loggerName(t))}${t.logged_by_role ? " (" + esc(ROLE_LABEL[t.logged_by_role] || t.logged_by_role) + ")" : ""} · ${esc(fmtDateTimeFull(t.created_at))}</div>
     <div class="ticket-meta">Assigned to Role: <strong>${t.assigned_role ? esc(ROLE_LABEL[t.assigned_role] || t.assigned_role) : "— (not sent yet)"}</strong>
       · Assigned user: <strong>${t.assigned_user_id ? (t.assigned_user_id === me.id ? "You" : esc(t.assigned_user_name || "—")) : "Nobody yet"}</strong>${isHelperUser(t.assigned_user_id) ? helperBadge() : ""}</div>
+    ${auditPanel(t)}
 
     ${photos.length ? `<div class="photo-grid">${photos.map((p) =>
       `<figure class="photo-item"><a href="${publicUrl(p.storage_path)}" target="_blank" rel="noopener">
@@ -4556,6 +4977,11 @@ $("#ticketdel-confirm").addEventListener("click", async () => {
     const { data: fphotos } = await sb.from("feedback_photos").select("storage_path").in("feedback_id", fbIds);
     (fphotos || []).forEach((p) => paths.push(p.storage_path));
   }
+  const tAudit = ticketAuditFor(id);
+  if (tAudit) {
+    const { data: ai } = await sb.from("ticket_audit_items").select("photo_path").eq("audit_id", tAudit.id);
+    (ai || []).forEach((p) => p.photo_path && paths.push(p.photo_path));
+  }
   // Delete the ticket (feedback and photo records go with it).
   const { data, error } = await sb.from("tickets").delete().eq("id", id).select("id");
   if (error || !data || !data.length) {
@@ -4817,6 +5243,10 @@ function openTicketModal(ticket) {
     $("#ticket-project").innerHTML = `<option value="">— none —</option>` +
       state.projects.map((p) => `<option value="${p.id}" ${ticket?.project_id === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
   }
+  // Audit (trustees only, optional): templates that fit what the ticket relates to.
+  $("#ticket-audit").dataset.current = (ticket && ticketAuditFor(ticket.id)?.template_id) || "";
+  $("#ticket-audit").value = "";
+  fillTicketAuditOptions();
 
   $("#ticket-heading").value = ticket?.heading || "";
   $("#ticket-description").value = ticket?.description || "";
@@ -4896,6 +5326,20 @@ $("#ticket-form").addEventListener("submit", async (e) => {
     }).select().single();
     if (error) { setMsg("ticket-msg", "⚠️ " + error.message, false); return; }
     savedId = data.id;
+  }
+  // Link / change / remove the audit (trustees).
+  if (isTrustee()) {
+    const want = $("#ticket-audit").value || null;
+    const cur = ticketAuditFor(savedId)?.template_id || null;
+    if (want !== cur) {
+      const { error: auErr } = await sb.rpc("attach_ticket_audit", { p_ticket: savedId, p_template: want });
+      if (auErr) {
+        $("#ticket-id").value = savedId;   // the ticket itself is saved; saving again updates it
+        await loadData();
+        setMsg("ticket-msg", "\u26a0\ufe0f Ticket saved, but the audit wasn't: " + (/attach_ticket_audit/.test(auErr.message) ? "run supabase/47_audits.sql first." : auErr.message), false);
+        return;
+      }
+    }
   }
   closeOverlays();
   await loadData();
@@ -5004,6 +5448,7 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.editProject) openProjectModal(state.projects.find((x) => x.id === t.dataset.editProject));
   if (t.dataset.unlinkProjectTicket) setTicketProject(t.dataset.unlinkProjectTicket, null);
   // 10 Year Plan
+  if (t.dataset.editAudittpl) openAuditTemplateModal(state.auditTemplates.find((x) => x.id === t.dataset.editAudittpl));
   if (t.dataset.editGtask) openGardenTaskModal(state.gardenTasks.find((x) => x.id === t.dataset.editGtask));
   if (t.dataset.editPlanstatus) openPlanStatusModal(state.planStatuses.find((x) => x.id === t.dataset.editPlanstatus));
   const planCard = t.closest("[data-edit-plan]");
