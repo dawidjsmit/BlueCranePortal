@@ -3173,8 +3173,10 @@ function auditTemplatesFor(relates, unitId, areaId) {
 function fillTicketAuditOptions() {
   const wrap = $("#ticket-audit-wrap");
   if (!wrap) return;
-  wrap.hidden = !isTrustee();
-  if (!isTrustee()) return;
+  // Only full trustees link audits (not helper trustees).
+  const allowed = isTrustee() && !isHelper();
+  wrap.hidden = !allowed;
+  if (!allowed) return;
   const sel = $("#ticket-audit");
   const cur = sel.dataset.current || "";
   const keep = sel.value || cur;
@@ -5327,8 +5329,8 @@ $("#ticket-form").addEventListener("submit", async (e) => {
     if (error) { setMsg("ticket-msg", "⚠️ " + error.message, false); return; }
     savedId = data.id;
   }
-  // Link / change / remove the audit (trustees).
-  if (isTrustee()) {
+  // Link / change / remove the audit (full trustees only).
+  if (isTrustee() && !isHelper()) {
     const want = $("#ticket-audit").value || null;
     const cur = ticketAuditFor(savedId)?.template_id || null;
     if (want !== cur) {

@@ -174,7 +174,7 @@ in User activity (🗑️ Deleted ticket, with heading, relates to, status, logg
 helpers): name, description, applies to (units / communal entities / either, optionally
 one grouping or type), sections and ordered questions (Yes/No/N.A., Pass/Fail/N.A.,
 rating 1–5, number, short text, choice, date; required; comment; photo / photo
-required). A trustee links one template to a ticket about a unit or a specific
+required). A full trustee (not a helper; migration 48) links one template to a ticket about a unit or a specific
 communal entity (Log a ticket / Edit details); the questions are copied
 (`ticket_audits`, `ticket_audit_items`). Trustees and gardeners / service providers
 holding the ticket's role see and answer it while the ticket is sent and open;
